@@ -1655,3 +1655,41 @@ describe('CandidateTransaction state notification', () => {
     expect(state.task?.taskId).toBe(task.taskId);
   });
 });
+
+describe('CandidateTransaction candidate playback source', () => {
+  it('exposes no playback reference while there is no Ready Candidate', async () => {
+    const { transaction } = createHarness();
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+    expect(await transaction.readCandidateComposition()).toBeUndefined();
+
+    await transaction.cancelTask({
+      projectId,
+      candidateId,
+      taskId: task.taskId,
+    });
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+  });
+
+  it('exposes the Ready Candidate checkpoint as the playback revision', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await transaction.finishTask(envelopeFor(task));
+
+    expect(transaction.readCandidatePlaybackReference()).toEqual({
+      candidateId,
+      revision: 'P1',
+    });
+    const composition = await transaction.readCandidateComposition();
+    expect(composition).toMatchObject({ candidateId, revision: 'P1' });
+    expect(composition?.compositionSource).toBe(initialSource);
+  });
+});

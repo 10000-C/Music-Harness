@@ -249,6 +249,48 @@ export class CandidateTransaction
     }
   }
 
+  /**
+   * Identity of the audition-ready Candidate snapshot. Only a Ready Candidate
+   * has a stable, reviewable composition; its checkpoint (not baseRevision)
+   * identifies the candidate content, which may be regenerated while the base
+   * Current revision stays unchanged.
+   */
+  public readCandidatePlaybackReference():
+    | { readonly candidateId: CandidateId; readonly revision: string }
+    | undefined {
+    const candidate = this.candidate;
+    if (candidate?.state !== 'ready') {
+      return undefined;
+    }
+    return {
+      candidateId: candidate.candidateId,
+      revision: candidate.latestCheckpoint ?? candidate.baseRevision,
+    };
+  }
+
+  /** Reads the Ready Candidate's composition source for playback compilation. */
+  public async readCandidateComposition(): Promise<
+    | {
+        readonly candidateId: CandidateId;
+        readonly revision: string;
+        readonly compositionSource: string;
+      }
+    | undefined
+  > {
+    const candidate = this.candidate;
+    if (candidate?.state !== 'ready') {
+      return undefined;
+    }
+    const authority = await this.dependencies.repository.readAuthority(
+      candidate.workspace,
+    );
+    return {
+      candidateId: candidate.candidateId,
+      revision: candidate.latestCheckpoint ?? candidate.baseRevision,
+      compositionSource: authority.compositionSource,
+    };
+  }
+
   public async startTask(input: {
     readonly projectId: ProjectId;
     readonly scope: TaskScope;
