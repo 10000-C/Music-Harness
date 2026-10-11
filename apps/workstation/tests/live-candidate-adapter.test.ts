@@ -101,6 +101,40 @@ describe('live Candidate adapter', () => {
     expect(next.task).toEqual(task);
   });
 
+  it('surfaces a ready Candidate delivered as an agent/MCP finish (task cleared first)', () => {
+    // Mirrors the exact sequence Core now emits after an Agent-driven
+    // finishTask: the Task is cleared, then the now-Ready Candidate arrives.
+    // A Ready Candidate with no active Task must still reach the UI review
+    // stage — this is the regression that hid every Agent-authored edit.
+    const initial = createLiveCandidateAdapter({
+      projectId,
+      bridge: createFakeCandidateBridge({
+        projectId,
+        sequence: 0,
+        candidate: null,
+        task: null,
+        candidatePlaybackSnapshot: null,
+      }),
+    }).getState();
+
+    const next = reduceLiveCandidateState(initial, {
+      type: 'events',
+      events: [
+        event({ type: 'task.changed', requestId: 'core-state-1', sequence: 1 }),
+        event({
+          type: 'candidate.changed',
+          requestId: 'core-state-2',
+          sequence: 2,
+          candidate,
+        }),
+      ],
+    });
+
+    expect(next.status).toBe('ready');
+    expect(next.candidate).toEqual(candidate);
+    expect(next.task).toBeNull();
+  });
+
   it('keeps review controls unavailable until ready, then applies real events', async () => {
     const dispatchCandidate = vi
       .fn()

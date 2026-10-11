@@ -67,6 +67,17 @@ export interface CandidateAgentPort {
   finishTask(envelope: TaskExecutionEnvelope): Promise<FinishTaskResult>;
 }
 
+/** Current committed revision label when a Candidate has no readable snapshot. */
+export interface CandidateStateSnapshot {
+  readonly candidate: CandidateView | undefined;
+  readonly task: TaskContextView | undefined;
+}
+
+export interface CandidateStateChange extends CandidateStateSnapshot {
+  /** Monotonic version, incremented once per observable Candidate/Task mutation. */
+  readonly sequence: number;
+}
+
 export interface CandidateControlPort {
   startTask(input: {
     readonly projectId: ProjectId;
@@ -186,10 +197,57 @@ export class CandidateTransaction
 {
   private candidate: CandidateRecord | undefined;
   private mutationLease: MutationLease | undefined;
+  private readonly stateChangeListeners = new Set<
+    (change: CandidateStateChange) => void
+  >();
+  private stateSequence = 0;
 
   public constructor(
     private readonly dependencies: CandidateTransactionDependencies,
   ) {}
+
+  /**
+   * Subscribes to committed Candidate/Task state changes. Every mutating
+   * production path emits through this seam — including the Agent/MCP path,
+   * which never flows through CandidateIpcHandler — so Core can push
+   * `candidateState.event` notifications to the Renderer.
+   */
+  public onStateChange(
+    listener: (change: CandidateStateChange) => void,
+  ): () => void {
+    this.stateChangeListeners.add(listener);
+    return () => {
+      this.stateChangeListeners.delete(listener);
+    };
+  }
+
+  /** Reads the current Candidate/Task state for a bootstrap snapshot. */
+  public readState(): CandidateStateChange {
+    return { ...this.snapshot(), sequence: this.stateSequence };
+  }
+
+  private snapshot(): CandidateStateSnapshot {
+    const candidate = this.candidate;
+    return {
+      candidate:
+        candidate === undefined ? undefined : this.toCandidateView(candidate),
+      task:
+        candidate?.activeTask === undefined
+          ? undefined
+          : this.toTaskContextView(candidate, candidate.activeTask),
+    };
+  }
+
+  private notifyStateChange(): void {
+    this.stateSequence += 1;
+    if (this.stateChangeListeners.size === 0) {
+      return;
+    }
+    const change: CandidateStateChange = this.readState();
+    for (const listener of [...this.stateChangeListeners]) {
+      listener(change);
+    }
+  }
 
   public async startTask(input: {
     readonly projectId: ProjectId;
@@ -224,6 +282,7 @@ export class CandidateTransaction
         );
         existing.activeTask = task;
         existing.state = 'active';
+        this.notifyStateChange();
         return this.toTaskContextView(existing, task);
       }
 
@@ -256,6 +315,7 @@ export class CandidateTransaction
       );
       candidate.activeTask = task;
       this.candidate = candidate;
+      this.notifyStateChange();
       return this.toTaskContextView(candidate, task);
     } catch (error) {
       throw normalizeCandidateError(error, 'Unable to start Candidate Task');
@@ -335,6 +395,7 @@ export class CandidateTransaction
       createdAt: this.dependencies.now(),
     };
     task.pendingScopeExtension = pending;
+    this.notifyStateChange();
     return this.toPendingScopeExtensionView(task, pending);
   }
 
@@ -364,6 +425,7 @@ export class CandidateTransaction
       task.scope = pending.requestedScope;
       task.scopeRevision += 1;
       task.pendingScopeExtension = undefined;
+      this.notifyStateChange();
       return Promise.resolve(this.toTaskContextView(candidate, task));
     } catch (error) {
       return Promise.reject(
@@ -393,6 +455,7 @@ export class CandidateTransaction
       }
 
       task.pendingScopeExtension = undefined;
+      this.notifyStateChange();
       return Promise.resolve(this.toTaskContextView(candidate, task));
     } catch (error) {
       return Promise.reject(
@@ -573,6 +636,7 @@ export class CandidateTransaction
         this.assertTaskStillAuthorized(candidate, task, envelope, 'validating');
         if (!validation.valid) {
           task.state = 'editing';
+          this.notifyStateChange();
           return {
             candidate: this.toCandidateView(candidate),
             validation,
@@ -629,10 +693,12 @@ export class CandidateTransaction
       );
       if (candidate.latestCheckpoint !== undefined) {
         candidate.state = 'ready';
+        this.notifyStateChange();
         return this.toCandidateView(candidate);
       }
 
       this.candidate = undefined;
+      this.notifyStateChange();
       await this.attemptCleanup(candidate);
       return undefined;
     } catch (error) {
@@ -688,6 +754,7 @@ export class CandidateTransaction
       this.assertReadyCandidateStillAuthorized(candidate);
 
       candidate.state = 'accepting';
+      this.notifyStateChange();
       acceptLease = this.beginAccept(candidate);
       const currentRevision =
         await this.dependencies.project.runSerializedWrite(async () => {
@@ -704,6 +771,7 @@ export class CandidateTransaction
       // Business linearization point: main commit has succeeded.
       acceptLease.committed = true;
       this.candidate = undefined;
+      this.notifyStateChange();
       await this.attemptCleanup(candidate);
       return {
         projectId: candidate.projectId,
@@ -713,6 +781,7 @@ export class CandidateTransaction
     } catch (error) {
       if (this.candidate === candidate && candidate.state === 'accepting') {
         candidate.state = 'ready';
+        this.notifyStateChange();
       }
       throw normalizeCandidateError(error, 'Unable to accept Candidate');
     } finally {
@@ -738,6 +807,7 @@ export class CandidateTransaction
 
     // Reject linearizes by invalidating Candidate authorization immediately.
     this.candidate = undefined;
+    this.notifyStateChange();
 
     if (acceptLease !== undefined) {
       acceptLease.abortController.abort();
@@ -887,6 +957,7 @@ export class CandidateTransaction
     if (current.currentRevision !== candidate.baseRevision) {
       candidate.state = 'stale';
       candidate.activeTask = undefined;
+      this.notifyStateChange();
       throw new CandidateError(
         'CANDIDATE_BASELINE_CHANGED',
         'Current revision no longer matches Candidate baseline',
@@ -1111,7 +1182,9 @@ export class CandidateTransaction
   ): Promise<T> {
     const lease = this.beginMutation(taskId);
     try {
-      return await operation(lease);
+      const result = await operation(lease);
+      this.notifyStateChange();
+      return result;
     } catch (error) {
       throw normalizeCandidateError(error, 'Candidate mutation failed');
     } finally {

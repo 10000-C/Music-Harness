@@ -18,9 +18,13 @@ import {
   type CoreProjectResponse,
 } from '../../shared/project-bridge.js';
 import {
+  isCoreCandidateStateRequest,
+  type CoreCandidateEventNotification,
   type CoreCandidateRequest,
   type CoreCandidateResponse,
+  type CoreCandidateStateResponse,
 } from '../../shared/candidate-bridge.js';
+import type { CandidateEvent } from '@agent-music/contracts';
 import {
   isMainToServiceMessage,
   type ServiceKind,
@@ -89,6 +93,57 @@ const send = (message: unknown): void => {
 const failFatal = (code: string, message: string): void => {
   send({ type: 'fatal', protocolVersion: 1, service, code, message });
 };
+
+/**
+ * Monotonic wire sequence for Candidate/Task events. The Renderer drops any
+ * event whose sequence is not strictly greater than the last one it applied, so
+ * every emitted event (both the Task and the Candidate half of one change) must
+ * advance this counter.
+ */
+let candidateSequence = 0;
+
+const emitCandidateEvent = (event: CandidateEvent): void => {
+  const projectId = foundation.getProjectId();
+  if (projectId === undefined) {
+    return;
+  }
+  send({
+    type: 'candidateState.event',
+    protocolVersion: 1,
+    projectId,
+    event,
+    // Candidate playback snapshots are not yet compiled by Core; the Renderer
+    // treats a null reference as "staged, audition unavailable".
+    candidatePlaybackSnapshot: null,
+  } satisfies CoreCandidateEventNotification);
+};
+
+/**
+ * Pushes the committed Candidate/Task state to the Renderer after any mutation,
+ * including the Agent/MCP path which never flows through CandidateIpcHandler.
+ * Without this, Agent-driven edits stayed invisible to the UI.
+ */
+const publishCandidateState = (): void => {
+  const { candidate, task } = candidateTransaction.readState();
+  candidateSequence += 1;
+  emitCandidateEvent({
+    type: 'task.changed',
+    requestId: `core-state-${String(candidateSequence)}`,
+    sequence: candidateSequence,
+    ...(task === undefined ? {} : { task }),
+  });
+  candidateSequence += 1;
+  emitCandidateEvent({
+    type: 'candidate.changed',
+    requestId: `core-state-${String(candidateSequence)}`,
+    sequence: candidateSequence,
+    ...(candidate === undefined ? {} : { candidate }),
+  });
+};
+
+candidateTransaction.onStateChange(() => {
+  publishCandidateState();
+});
 
 const stopMcpServer = async (): Promise<void> => {
   try {
@@ -166,6 +221,23 @@ const enqueueCandidate = async (
 
 const handle = async (message: unknown): Promise<void> => {
   message = unwrapMessage(message);
+  if (isCoreCandidateStateRequest(message)) {
+    const projectId = foundation.getProjectId();
+    const { candidate, task } = candidateTransaction.readState();
+    send({
+      type: 'candidateState.readResult',
+      protocolVersion: 1,
+      requestId: message.requestId,
+      state: {
+        projectId: projectId ?? message.projectId,
+        sequence: candidateSequence,
+        candidate: candidate ?? null,
+        task: task ?? null,
+        candidatePlaybackSnapshot: null,
+      },
+    } satisfies CoreCandidateStateResponse);
+    return;
+  }
   if (isMainToServiceMessage(message)) {
     if (message.type === 'healthCheck') {
       send({

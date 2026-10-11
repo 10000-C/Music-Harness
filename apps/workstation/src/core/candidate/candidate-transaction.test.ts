@@ -1621,3 +1621,37 @@ describe('CandidateTransaction project-open reconciliation', () => {
     expect(repository.create).toHaveBeenCalledOnce();
   });
 });
+
+describe('CandidateTransaction state notification', () => {
+  it('notifies observers with the ready Candidate after an agent/MCP finishTask', async () => {
+    const { transaction } = createHarness();
+    const observed: string[] = [];
+    transaction.onStateChange((change) => {
+      observed.push(change.candidate?.state ?? 'none');
+    });
+
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await transaction.finishTask(envelopeFor(task));
+
+    // The Agent/MCP path never flows through CandidateIpcHandler, so this
+    // onStateChange seam is the only way Core learns the Candidate is Ready.
+    expect(observed).toEqual(['active', 'ready']);
+    expect(transaction.readState().candidate?.state).toBe('ready');
+    expect(transaction.readState().task).toBeUndefined();
+  });
+
+  it('exposes the active Candidate and Task while an agent/MCP task is open', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+
+    const state = transaction.readState();
+    expect(state.candidate?.state).toBe('active');
+    expect(state.task?.taskId).toBe(task.taskId);
+  });
+});
