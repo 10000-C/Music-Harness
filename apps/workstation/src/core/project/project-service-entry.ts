@@ -7,6 +7,7 @@ import {
   CandidateCleanupManager,
   CandidateGitRepository,
   CandidateIpcHandler,
+  CandidatePlaybackReader,
   CandidateTransaction,
 } from '../candidate/index.js';
 import { CompositionPipeline } from '../composition/index.js';
@@ -19,6 +20,7 @@ import {
 } from '../../shared/project-bridge.js';
 import {
   isCoreCandidateStateRequest,
+  type CandidatePlaybackSnapshotReference,
   type CoreCandidateEventNotification,
   type CoreCandidateRequest,
   type CoreCandidateResponse,
@@ -52,6 +54,7 @@ const candidateTransaction = new CandidateTransaction({
   now: () => new Date().toISOString(),
 });
 const candidateHandler = new CandidateIpcHandler(candidateTransaction);
+const candidatePlayback = new CandidatePlaybackReader(candidateTransaction);
 
 /**
  * Shared user-level Agent Music home. The Agent process resolves the same
@@ -102,7 +105,10 @@ const failFatal = (code: string, message: string): void => {
  */
 let candidateSequence = 0;
 
-const emitCandidateEvent = (event: CandidateEvent): void => {
+const emitCandidateEvent = (
+  event: CandidateEvent,
+  candidatePlaybackSnapshot: CandidatePlaybackSnapshotReference | null,
+): void => {
   const projectId = foundation.getProjectId();
   if (projectId === undefined) {
     return;
@@ -112,9 +118,8 @@ const emitCandidateEvent = (event: CandidateEvent): void => {
     protocolVersion: 1,
     projectId,
     event,
-    // Candidate playback snapshots are not yet compiled by Core; the Renderer
-    // treats a null reference as "staged, audition unavailable".
-    candidatePlaybackSnapshot: null,
+    // Null means "staged, audition unavailable" — no Ready Candidate to compile.
+    candidatePlaybackSnapshot,
   } satisfies CoreCandidateEventNotification);
 };
 
@@ -125,20 +130,28 @@ const emitCandidateEvent = (event: CandidateEvent): void => {
  */
 const publishCandidateState = (): void => {
   const { candidate, task } = candidateTransaction.readState();
+  const candidatePlaybackSnapshot =
+    candidateTransaction.readCandidatePlaybackReference() ?? null;
   candidateSequence += 1;
-  emitCandidateEvent({
-    type: 'task.changed',
-    requestId: `core-state-${String(candidateSequence)}`,
-    sequence: candidateSequence,
-    ...(task === undefined ? {} : { task }),
-  });
+  emitCandidateEvent(
+    {
+      type: 'task.changed',
+      requestId: `core-state-${String(candidateSequence)}`,
+      sequence: candidateSequence,
+      ...(task === undefined ? {} : { task }),
+    },
+    candidatePlaybackSnapshot,
+  );
   candidateSequence += 1;
-  emitCandidateEvent({
-    type: 'candidate.changed',
-    requestId: `core-state-${String(candidateSequence)}`,
-    sequence: candidateSequence,
-    ...(candidate === undefined ? {} : { candidate }),
-  });
+  emitCandidateEvent(
+    {
+      type: 'candidate.changed',
+      requestId: `core-state-${String(candidateSequence)}`,
+      sequence: candidateSequence,
+      ...(candidate === undefined ? {} : { candidate }),
+    },
+    candidatePlaybackSnapshot,
+  );
 };
 
 candidateTransaction.onStateChange(() => {
@@ -233,7 +246,8 @@ const handle = async (message: unknown): Promise<void> => {
         sequence: candidateSequence,
         candidate: candidate ?? null,
         task: task ?? null,
-        candidatePlaybackSnapshot: null,
+        candidatePlaybackSnapshot:
+          candidateTransaction.readCandidatePlaybackReference() ?? null,
       },
     } satisfies CoreCandidateStateResponse);
     return;
@@ -302,14 +316,41 @@ const handle = async (message: unknown): Promise<void> => {
           } satisfies CorePlaybackSnapshotResponse);
         }
       } else {
-        send({
-          type: 'playback.snapshotFailed',
-          protocolVersion: 1,
-          requestId: message.requestId,
-          code: 'CANDIDATE_UNAVAILABLE',
-          userMessage:
-            'Candidate snapshot reading is not yet implemented in Core.',
-        } satisfies CorePlaybackSnapshotResponse);
+        try {
+          const candidateSnapshot = await candidatePlayback.read();
+          if (
+            candidateSnapshot?.candidateId !== message.source.candidateId
+          ) {
+            send({
+              type: 'playback.snapshotFailed',
+              protocolVersion: 1,
+              requestId: message.requestId,
+              code: 'CANDIDATE_UNAVAILABLE',
+              userMessage:
+                'The requested Candidate is not available for audition',
+            } satisfies CorePlaybackSnapshotResponse);
+          } else {
+            send({
+              type: 'playback.snapshot',
+              protocolVersion: 1,
+              requestId: message.requestId,
+              projectId: message.projectId,
+              source: message.source,
+              revision: candidateSnapshot.revision,
+              compilation: candidateSnapshot.compilation,
+              timeline: candidateSnapshot.timeline,
+            } satisfies CorePlaybackSnapshotResponse);
+          }
+        } catch (error: unknown) {
+          send({
+            type: 'playback.snapshotFailed',
+            protocolVersion: 1,
+            requestId: message.requestId,
+            code: 'COMPILATION_FAILED',
+            userMessage:
+              error instanceof Error ? error.message : 'Unknown error',
+          } satisfies CorePlaybackSnapshotResponse);
+        }
       }
       return;
     }
