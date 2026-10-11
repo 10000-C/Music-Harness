@@ -11,6 +11,8 @@ import type {
   TaskId,
 } from '@agent-music/contracts';
 
+import { describeError, type AgentLogger } from '../logging/index.js';
+
 export interface AgentRuntimeResult {
   readonly stopReason: string;
 }
@@ -71,6 +73,7 @@ export interface AgentWorkflowDependencies {
   readonly operations?: OperationControlPort;
   readonly settings: RepairSettingsPort;
   readonly createExecutionId: () => AgentExecutionId;
+  readonly logger?: AgentLogger;
 }
 
 export interface StartAgentExecutionInput {
@@ -193,6 +196,36 @@ const completedToolCall = (event: unknown): CompletedToolCall | undefined => {
   }
 };
 
+interface FailedToolCall {
+  readonly name: string;
+  readonly status: string;
+  readonly content: unknown;
+}
+
+/**
+ * Extracts a tool invocation that finished without success. These are the most
+ * common real cause of a stalled Agent run (a failing MCP tool), and previously
+ * left no trace anywhere.
+ */
+const failedToolCall = (event: unknown): FailedToolCall | undefined => {
+  if (
+    !isRecord(event) ||
+    event.type !== 'afterToolCallEvent' ||
+    !isRecord(event.toolUse) ||
+    typeof event.toolUse.name !== 'string' ||
+    !isRecord(event.result) ||
+    typeof event.result.status !== 'string' ||
+    event.result.status === 'success'
+  ) {
+    return undefined;
+  }
+  return {
+    name: event.toolUse.name,
+    status: event.result.status,
+    content: event.result.content,
+  };
+};
+
 const operationViewFromToolResult = (
   value: unknown,
 ): OperationView | undefined => {
@@ -295,6 +328,10 @@ export class AgentWorkflow {
     private readonly dependencies: AgentWorkflowDependencies,
   ) {}
 
+  private get logger(): AgentLogger | undefined {
+    return this.dependencies.logger;
+  }
+
   public startExecution(
     input: StartAgentExecutionInput,
     emit: AgentEventSink,
@@ -326,6 +363,13 @@ export class AgentWorkflow {
       settlement: Promise.resolve(),
     };
     this.active = execution;
+    this.logger?.info('agent execution started', {
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+      executionId: execution.executionId,
+      promptChars: input.text.length,
+      hasBootstrapTask: execution.task !== undefined,
+    });
     execution.settlement = this.runExecution(execution, input.text).finally(
       () => {
         if (this.active === execution) {
@@ -423,6 +467,13 @@ export class AgentWorkflow {
               'Agent repair limit exceeded',
             );
           }
+          this.logger?.info('agent repair attempt scheduled', {
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            repairAttempt,
+            maxRepairAttempts,
+            validationIssues: outcome.validation.issues,
+          });
           repairMode = true;
           repairValidation = outcome.validation;
           prompt = undefined;
@@ -456,7 +507,10 @@ export class AgentWorkflow {
         return;
       }
 
-      await this.cancelPendingOperations(execution);
+      // Record the true cause before cleanup clears the pending task/operation
+      // state that explains it, then guarantee cleanup cannot swallow it.
+      this.logExecutionFailure(execution, error);
+      await this.cancelPendingOperationsSafely(execution);
       await this.rollbackActiveTask(execution);
       const normalized =
         error instanceof AgentWorkflowError
@@ -544,21 +598,47 @@ export class AgentWorkflow {
       },
     );
     let validationFailure: CandidateValidationReport | undefined;
+    const toolCalls: string[] = [];
 
     try {
       const stream = runtime.stream(prompt, abortController.signal);
       for (;;) {
         const next = await stream.next();
         if (next.done) {
+          const stopReason = next.value.stopReason;
+          this.dependencies.logger?.info('agent invocation finished', {
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            repairMode,
+            stopReason,
+            toolCalls,
+            hasPendingTask: execution.task !== undefined,
+            pendingOperationIds: [...execution.operationIds],
+            ...(validationFailure === undefined
+              ? {}
+              : { validationIssues: validationFailure.issues }),
+          });
           if (validationFailure !== undefined) {
             return {
               kind: 'validationFailed',
               validation: validationFailure,
             };
           }
-          return next.value.stopReason === 'cancelled'
+          return stopReason === 'cancelled'
             ? { kind: 'cancelled' }
             : { kind: 'completed' };
+        }
+
+        const failed = failedToolCall(next.value);
+        if (failed !== undefined) {
+          toolCalls.push(failed.name);
+          this.dependencies.logger?.error('agent tool call failed', {
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            tool: failed.name,
+            status: failed.status,
+            result: failed.content,
+          });
         }
 
         const text = textFromModelEvent(next.value);
@@ -573,6 +653,9 @@ export class AgentWorkflow {
         }
 
         const toolCall = completedToolCall(next.value);
+        if (toolCall !== undefined) {
+          toolCalls.push(toolCall.name);
+        }
         if (
           toolCall?.name === 'submitGenerationPlan' ||
           toolCall?.name === 'requestScopeExtension' ||
@@ -612,6 +695,44 @@ export class AgentWorkflow {
     }
   }
 
+  /**
+   * Failure-path cleanup. A throw here would skip `emitFailed` and leave the
+   * renderer with an execution that never terminates, so it is logged and
+   * contained rather than propagated.
+   */
+  private async cancelPendingOperationsSafely(
+    execution: ActiveExecution,
+  ): Promise<void> {
+    try {
+      await this.cancelPendingOperations(execution);
+    } catch (error) {
+      this.dependencies.logger?.error('agent operation cleanup failed', {
+        projectId: execution.projectId,
+        executionId: execution.executionId,
+        pendingOperationIds: [...execution.operationIds],
+        error: describeError(error),
+      });
+    }
+  }
+
+  private logExecutionFailure(
+    execution: ActiveExecution,
+    error: unknown,
+  ): void {
+    this.dependencies.logger?.error('agent execution failed', {
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+      executionId: execution.executionId,
+      code:
+        error instanceof AgentWorkflowError
+          ? error.code
+          : 'AGENT_EXECUTION_FAILED',
+      pendingTask: execution.task,
+      pendingOperationIds: [...execution.operationIds],
+      error: describeError(error),
+    });
+  }
+
   private async cancelPendingOperations(
     execution: ActiveExecution,
   ): Promise<void> {
@@ -636,6 +757,12 @@ export class AgentWorkflow {
     try {
       await this.dependencies.rollback.cancelTask(task);
     } catch (error) {
+      this.dependencies.logger?.error('agent task rollback failed', {
+        projectId: execution.projectId,
+        executionId: execution.executionId,
+        task,
+        error: describeError(error),
+      });
       this.emitFailed(
         execution,
         'TASK_ROLLBACK_FAILED',

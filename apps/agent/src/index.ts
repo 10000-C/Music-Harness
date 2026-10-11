@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AgentExecutionId, AgentSessionId } from '@agent-music/contracts';
 
+import type { AgentLogger } from './logging/index.js';
 import { RuntimeDescriptorDiscovery } from './mcp/runtime-descriptor.js';
 import { StrandsTaskBootstrapper } from './mcp/task-bootstrapper.js';
 import { StrandsAgentRuntimeFactory } from './runtime/index.js';
@@ -15,6 +16,13 @@ export {
   type AgentProcessEventSink,
   type AgentProcessServicePort,
 } from './process/index.js';
+export {
+  createFileAgentLogger,
+  describeError,
+  noopAgentLogger,
+  type AgentLogger,
+  type FileAgentLoggerOptions,
+} from './logging/index.js';
 export {
   HttpTaskRollback,
   HttpTaskRollbackError,
@@ -51,6 +59,7 @@ export interface CreateAgentServiceOptions {
   readonly createSessionId?: () => AgentSessionId;
   readonly createExecutionId?: () => AgentExecutionId;
   readonly now?: () => string;
+  readonly logger?: AgentLogger;
 }
 
 const defaultCreateSessionId = (): AgentSessionId =>
@@ -84,6 +93,7 @@ export const createAgentService = (
     rollback: options.rollback,
     settings,
     createExecutionId: options.createExecutionId ?? defaultCreateExecutionId,
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 
   return new AgentService({

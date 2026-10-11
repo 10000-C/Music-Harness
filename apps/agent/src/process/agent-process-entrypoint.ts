@@ -7,6 +7,12 @@ import {
   type AgentProcessEvent,
 } from '@agent-music/contracts';
 
+import {
+  describeError,
+  noopAgentLogger,
+  type AgentLogger,
+} from '../logging/index.js';
+
 export interface AgentProcessServicePort {
   handle(
     command: AgentCommand,
@@ -36,11 +42,15 @@ const isSafeCommandError = (
 
 export class AgentProcessEntrypoint {
   private started = false;
+  private readonly logger: AgentLogger;
 
   public constructor(
     private readonly service: AgentProcessServicePort,
     private readonly emit: AgentProcessEventSink,
-  ) {}
+    logger: AgentLogger = noopAgentLogger,
+  ) {
+    this.logger = logger;
+  }
 
   public start(): void {
     if (this.started) {
@@ -78,6 +88,7 @@ export class AgentProcessEntrypoint {
   }
 
   private async handleAgentCommand(command: AgentCommand): Promise<void> {
+    this.logger.info('agent command received', { command });
     try {
       const result = await this.service.handle(command, (event) => {
         this.emit({ type: 'agent.process.agentEvent', event });
@@ -94,6 +105,16 @@ export class AgentProcessEntrypoint {
       });
       this.emit({ type: 'agent.process.commandResult', result });
     } catch (error) {
+      // The wire message is either a redacted or a safe-coded summary; the true
+      // cause only survives in the log.
+      this.logger.error('agent command failed', {
+        requestId: command.requestId,
+        command,
+        exposedCode: isSafeCommandError(error)
+          ? error.code
+          : 'AGENT_COMMAND_FAILED',
+        error: describeError(error),
+      });
       this.emit({
         type: 'agent.process.commandFailed',
         requestId: command.requestId,

@@ -7,6 +7,8 @@ import {
   HttpTaskRollback,
   RuntimeDescriptorDiscovery,
   createAgentService,
+  createFileAgentLogger,
+  describeError,
 } from '@agent-music/agent';
 
 /**
@@ -25,6 +27,26 @@ import {
 const agentMusicHome =
   process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music');
 const runtimeDirectory = join(agentMusicHome, 'runtime');
+
+const logger = createFileAgentLogger({
+  logPath: join(agentMusicHome, 'agent', 'logs', 'agent.log'),
+});
+
+// Last-resort handlers: without them an escaping error kills the child with the
+// stack printed to a pipe the supervisor may already have closed, leaving the
+// failure invisible in the UI and on disk alike.
+process.on('uncaughtException', (error: Error) => {
+  logger.error('agent process uncaught exception', {
+    error: describeError(error),
+  });
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason: unknown) => {
+  logger.error('agent process unhandled rejection', {
+    error: describeError(reason),
+  });
+  process.exit(1);
+});
 
 const emit = (event: AgentProcessEvent): void => {
   process.send?.(event);
@@ -46,9 +68,10 @@ const service = createAgentService({
   rollback: new HttpTaskRollback({
     descriptors: new RuntimeDescriptorDiscovery(runtimeDirectory),
   }),
+  logger,
 });
 
-const entrypoint = new AgentProcessEntrypoint(service, emit);
+const entrypoint = new AgentProcessEntrypoint(service, emit, logger);
 
 process.on('message', (message: unknown) => {
   void entrypoint.handle(message).catch(() => {
