@@ -328,3 +328,25 @@ describe('CandidateIpcHandler', () => {
     expect(fake.startTask).not.toHaveBeenCalled();
   });
 });
+
+describe('CandidateIpcHandler shared wire sequence', () => {
+  it('draws event sequence numbers from an injected allocator', async () => {
+    let counter = 100;
+    const shared = new CandidateIpcHandler(
+      fake as CandidateControlHandlerPort,
+      () => ++counter,
+    );
+
+    const events = await shared.handle({
+      type: 'candidate.accept',
+      requestId: 'accept-shared',
+      projectId,
+      candidateId,
+    });
+
+    // The Renderer drops events whose sequence is not greater than the last it
+    // applied, so command responses must share one counter with the pushed
+    // Agent/MCP state events instead of a private one that can fall behind.
+    expect(events.map((event) => event.sequence)).toEqual([101]);
+  });
+});

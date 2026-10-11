@@ -842,8 +842,11 @@ const DemoApp = () => {
 const liveRequestId = (action: string): string =>
   `project-${action}-${crypto.randomUUID()}`;
 
-const unavailableCandidateAudition = (): void => {
+const unavailableCandidateAudition = (
+  notify: (message: string) => void,
+): void => {
   // A Candidate playback bundle has not crossed the trusted Core boundary.
+  notify('Candidate audition is unavailable: no compiled playback yet.');
 };
 
 const displayName = (projectPath: string): string =>
@@ -1340,7 +1343,7 @@ const LiveProjectWorkspace = () => {
         currentSnapshot = await bridge.getServiceSnapshot();
         setServiceSnapshot(currentSnapshot);
       }
-      if (currentSnapshot?.core !== 'ready') {
+      if (currentSnapshot.core !== 'ready') {
         setMessage('Music Core is starting. Please wait a moment...');
         return;
       }
@@ -1749,16 +1752,24 @@ const LiveProjectWorkspace = () => {
                       void (async () => {
                         const ref = candidateState.candidatePlaybackSnapshot;
                         if (ref === null) {
-                          unavailableCandidateAudition();
+                          unavailableCandidateAudition(setMessage);
                           return;
                         }
-                        const outcome = await playbackAdapter.current?.update({
+                        const adapter = playbackAdapter.current;
+                        if (adapter === null) {
+                          setMessage(
+                            'Playback is not ready yet; try again in a moment.',
+                          );
+                          return;
+                        }
+                        const outcome = await adapter.update({
                           kind: 'candidate',
                           candidateId: ref.candidateId,
                           revision: ref.revision,
                         });
-                        if (outcome?.status === 'failed')
+                        if (outcome.status === 'failed')
                           setMessage(outcome.failure.message);
+                        else setMessage('Candidate loaded for playback.');
                       })();
                     }}
                     onAccept={() => void resolveCandidate('accept')}

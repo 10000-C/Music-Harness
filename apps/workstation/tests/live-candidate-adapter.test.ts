@@ -135,6 +135,66 @@ describe('live Candidate adapter', () => {
     expect(next.task).toBeNull();
   });
 
+  it('applies an accept response that shares the pushed state sequence space', async () => {
+    // Core emits Agent/MCP state pushes AND command responses (e.g. accept's
+    // candidate.currentCommitted) from one monotonic counter. When their
+    // sequences share that space, the renderer applies the accept; when they
+    // came from two independent counters the response fell behind and was
+    // dropped, so Current looked unchanged after Apply.
+    const dispatchCandidate = vi.fn().mockResolvedValue({
+      ok: true as const,
+      events: [
+        event({
+          type: 'candidate.currentCommitted',
+          requestId: 'accept-1',
+          sequence: 21,
+          result: { projectId, candidateId, currentRevision: 'C1' },
+        }),
+      ],
+    });
+    const bridge = createFakeCandidateBridge(
+      {
+        projectId,
+        sequence: 0,
+        candidate: null,
+        task: null,
+        candidatePlaybackSnapshot: null,
+      },
+      dispatchCandidate,
+    );
+    const adapter = createLiveCandidateAdapter({ projectId, bridge });
+
+    bridge.emit({
+      type: 'candidateState.event',
+      protocolVersion: 1,
+      projectId,
+      candidatePlaybackSnapshot,
+      event: event({
+        type: 'task.changed',
+        requestId: 'core-state-19',
+        sequence: 19,
+      }),
+    });
+    bridge.emit({
+      type: 'candidateState.event',
+      protocolVersion: 1,
+      projectId,
+      candidatePlaybackSnapshot,
+      event: event({
+        type: 'candidate.changed',
+        requestId: 'core-state-20',
+        sequence: 20,
+        candidate,
+      }),
+    });
+    expect(adapter.getState().status).toBe('ready');
+
+    await adapter.accept();
+
+    expect(adapter.getState().committedRevision).toBe('C1');
+    expect(adapter.getState().status).toBe('none');
+  });
+
   it('keeps review controls unavailable until ready, then applies real events', async () => {
     const dispatchCandidate = vi
       .fn()

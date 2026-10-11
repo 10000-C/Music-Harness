@@ -53,7 +53,22 @@ const candidateTransaction = new CandidateTransaction({
   createId: randomUUID,
   now: () => new Date().toISOString(),
 });
-const candidateHandler = new CandidateIpcHandler(candidateTransaction);
+/**
+ * One monotonic wire sequence for ALL Candidate/Task events — both the
+ * onStateChange pushes (Agent/MCP path) and the command responses from
+ * CandidateIpcHandler. The Renderer drops any event whose sequence is not
+ * strictly greater than the last one it applied, so two independent counters
+ * would make one source's events look stale and get silently discarded.
+ */
+let candidateSequence = 0;
+const nextCandidateSequence = (): number => {
+  candidateSequence += 1;
+  return candidateSequence;
+};
+const candidateHandler = new CandidateIpcHandler(
+  candidateTransaction,
+  nextCandidateSequence,
+);
 const candidatePlayback = new CandidatePlaybackReader(candidateTransaction);
 
 /**
@@ -98,12 +113,14 @@ const failFatal = (code: string, message: string): void => {
 };
 
 /**
- * Monotonic wire sequence for Candidate/Task events. The Renderer drops any
- * event whose sequence is not strictly greater than the last one it applied, so
- * every emitted event (both the Task and the Candidate half of one change) must
- * advance this counter.
+ * Startup diagnostics for the Candidate audition chain. Printed to the
+ * supervisor's `[core]` pipe so the running build reports which Candidate
+ * branch it serves and every snapshot request/outcome, instead of failing
+ * silently in the renderer.
  */
-let candidateSequence = 0;
+const trace = (event: string, details: Record<string, unknown> = {}): void => {
+  process.stdout.write(`[core-trace] ${event} ${JSON.stringify(details)}\n`);
+};
 
 const emitCandidateEvent = (
   event: CandidateEvent,
@@ -121,6 +138,17 @@ const emitCandidateEvent = (
     // Null means "staged, audition unavailable" — no Ready Candidate to compile.
     candidatePlaybackSnapshot,
   } satisfies CoreCandidateEventNotification);
+  trace('candidateState.event', {
+    type: event.type,
+    sequence: event.sequence,
+    candidateId:
+      event.type === 'candidate.changed'
+        ? event.candidate?.candidateId
+        : undefined,
+    candidateState:
+      event.type === 'candidate.changed' ? event.candidate?.state : undefined,
+    playbackSnapshot: candidatePlaybackSnapshot,
+  });
 };
 
 /**
@@ -132,22 +160,22 @@ const publishCandidateState = (): void => {
   const { candidate, task } = candidateTransaction.readState();
   const candidatePlaybackSnapshot =
     candidateTransaction.readCandidatePlaybackReference() ?? null;
-  candidateSequence += 1;
+  const taskSequence = nextCandidateSequence();
   emitCandidateEvent(
     {
       type: 'task.changed',
-      requestId: `core-state-${String(candidateSequence)}`,
-      sequence: candidateSequence,
+      requestId: `core-state-${String(taskSequence)}`,
+      sequence: taskSequence,
       ...(task === undefined ? {} : { task }),
     },
     candidatePlaybackSnapshot,
   );
-  candidateSequence += 1;
+  const candidateChangeSequence = nextCandidateSequence();
   emitCandidateEvent(
     {
       type: 'candidate.changed',
-      requestId: `core-state-${String(candidateSequence)}`,
-      sequence: candidateSequence,
+      requestId: `core-state-${String(candidateChangeSequence)}`,
+      sequence: candidateChangeSequence,
       ...(candidate === undefined ? {} : { candidate }),
     },
     candidatePlaybackSnapshot,
@@ -237,6 +265,11 @@ const handle = async (message: unknown): Promise<void> => {
   if (isCoreCandidateStateRequest(message)) {
     const projectId = foundation.getProjectId();
     const { candidate, task } = candidateTransaction.readState();
+    trace('candidateState.read', {
+      candidateId: candidate?.candidateId,
+      candidateState: candidate?.state,
+      hasTask: task !== undefined,
+    });
     send({
       type: 'candidateState.readResult',
       protocolVersion: 1,
@@ -292,6 +325,7 @@ const handle = async (message: unknown): Promise<void> => {
       }
       return;
     } else if (message.type === 'playback.readSnapshot') {
+      trace('playback.readSnapshot', { source: message.source });
       if (message.source.kind === 'current') {
         try {
           const current = await playback.read();
@@ -318,9 +352,12 @@ const handle = async (message: unknown): Promise<void> => {
       } else {
         try {
           const candidateSnapshot = await candidatePlayback.read();
-          if (
-            candidateSnapshot?.candidateId !== message.source.candidateId
-          ) {
+          trace('playback.readSnapshot.candidate', {
+            requested: message.source.candidateId,
+            resolved: candidateSnapshot?.candidateId,
+            revision: candidateSnapshot?.revision,
+          });
+          if (candidateSnapshot?.candidateId !== message.source.candidateId) {
             send({
               type: 'playback.snapshotFailed',
               protocolVersion: 1,

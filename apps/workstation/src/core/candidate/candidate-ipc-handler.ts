@@ -18,8 +18,14 @@ export interface CandidateReconciliationOutcome {
 
 export class CandidateIpcHandler {
   private sequence = 0;
+  private readonly allocateSequence: () => number;
 
-  public constructor(private readonly control: CandidateControlHandlerPort) {}
+  public constructor(
+    private readonly control: CandidateControlHandlerPort,
+    nextSequence?: () => number,
+  ) {
+    this.allocateSequence = nextSequence ?? ((): number => ++this.sequence);
+  }
 
   public async handle(
     command: CandidateCommand,
@@ -126,8 +132,7 @@ export class CandidateIpcHandler {
   }
 
   private nextSequence(): number {
-    this.sequence += 1;
-    return this.sequence;
+    return this.allocateSequence();
   }
 
   private taskChanged(
