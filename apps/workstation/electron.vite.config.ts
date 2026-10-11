@@ -34,6 +34,16 @@ export default defineConfig({
   },
   renderer: {
     root: 'src/renderer',
+    server: {
+      // Pin the dev server to IPv4 loopback. Left unset, Vite binds only the
+      // resolved `localhost` (::1 on modern Windows/Node), but electron-vite
+      // builds ELECTRON_RENDERER_URL as `http://localhost:<port>` — and
+      // Chromium resolves `localhost` to 127.0.0.1 there, so the window's
+      // first loadURL hits a refused connection. Naming the host explicitly
+      // keeps the two addresses identical.
+      host: '127.0.0.1',
+      port: 5173,
+    },
     esbuild: {
       jsx: 'automatic',
     },
