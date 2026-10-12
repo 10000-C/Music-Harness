@@ -73,11 +73,6 @@ export interface CandidateStateSnapshot {
   readonly task: TaskContextView | undefined;
 }
 
-export interface CandidateStateChange extends CandidateStateSnapshot {
-  /** Monotonic version, incremented once per observable Candidate/Task mutation. */
-  readonly sequence: number;
-}
-
 export interface CandidateControlPort {
   startTask(input: {
     readonly projectId: ProjectId;
@@ -198,9 +193,8 @@ export class CandidateTransaction
   private candidate: CandidateRecord | undefined;
   private mutationLease: MutationLease | undefined;
   private readonly stateChangeListeners = new Set<
-    (change: CandidateStateChange) => void
+    (change: CandidateStateSnapshot) => void
   >();
-  private stateSequence = 0;
 
   public constructor(
     private readonly dependencies: CandidateTransactionDependencies,
@@ -213,7 +207,7 @@ export class CandidateTransaction
    * `candidateState.event` notifications to the Renderer.
    */
   public onStateChange(
-    listener: (change: CandidateStateChange) => void,
+    listener: (change: CandidateStateSnapshot) => void,
   ): () => void {
     this.stateChangeListeners.add(listener);
     return () => {
@@ -222,8 +216,8 @@ export class CandidateTransaction
   }
 
   /** Reads the current Candidate/Task state for a bootstrap snapshot. */
-  public readState(): CandidateStateChange {
-    return { ...this.snapshot(), sequence: this.stateSequence };
+  public readState(): CandidateStateSnapshot {
+    return this.snapshot();
   }
 
   private snapshot(): CandidateStateSnapshot {
@@ -239,11 +233,10 @@ export class CandidateTransaction
   }
 
   private notifyStateChange(): void {
-    this.stateSequence += 1;
     if (this.stateChangeListeners.size === 0) {
       return;
     }
-    const change: CandidateStateChange = this.readState();
+    const change = this.readState();
     for (const listener of [...this.stateChangeListeners]) {
       listener(change);
     }

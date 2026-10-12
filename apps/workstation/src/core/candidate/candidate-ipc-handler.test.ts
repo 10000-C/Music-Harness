@@ -75,7 +75,11 @@ beforeEach(() => {
     rejectCandidate: vi.fn(() => Promise.resolve()),
     reconcileProjectResources: vi.fn(() => Promise.resolve(recovery)),
   };
-  handler = new CandidateIpcHandler(fake as CandidateControlHandlerPort);
+  let sequence = 0;
+  handler = new CandidateIpcHandler(
+    fake as CandidateControlHandlerPort,
+    () => ++sequence,
+  );
 });
 
 describe('CandidateIpcHandler', () => {

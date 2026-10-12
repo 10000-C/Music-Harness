@@ -17,15 +17,17 @@ export interface CandidateReconciliationOutcome {
 }
 
 export class CandidateIpcHandler {
-  private sequence = 0;
-  private readonly allocateSequence: () => number;
-
+  /**
+   * Every Candidate/Task wire event must share one monotonic sequence space
+   * with the pushed `onStateChange` events, or the Renderer (which drops any
+   * event whose sequence is not greater than the last it applied) will discard
+   * one source's events as stale. The allocator is therefore required — Core
+   * injects its single counter — and this handler never keeps a private one.
+   */
   public constructor(
     private readonly control: CandidateControlHandlerPort,
-    nextSequence?: () => number,
-  ) {
-    this.allocateSequence = nextSequence ?? ((): number => ++this.sequence);
-  }
+    private readonly allocateSequence: () => number,
+  ) {}
 
   public async handle(
     command: CandidateCommand,
