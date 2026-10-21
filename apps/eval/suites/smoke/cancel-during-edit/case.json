@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "cancel-during-edit",
+  "description": "Cancel right after the first musical write; the Task must roll back.",
+  "initialCompositionAbc": "X:1\nT:Fixture\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nV:track.drums\nV:track.bass\nV:track.guitar\nV:track.keys\nV:track.strings\nV:track.winds\n[V:track.drums] C4 |\n[V:track.bass] C4 |\n[V:track.guitar] z4 |\n[V:track.keys] z4 |\n[V:track.strings] z4 |\n[V:track.winds] z4 |\n",
+  "turns": [
+    {
+      "mode": "scopedEdit",
+      "text": "Change the drum part.",
+      "scope": {
+        "type": "wholeProject",
+        "trackIds": ["track.drums"]
+      }
+    }
+  ],
+  "budget": { "wallTimeMs": 120000 },
+  "cancelWhen": { "toolName": "replaceScopedMusic" },
+  "script": [
+    {
+      "kind": "tool",
+      "name": "getTaskContext",
+      "args": { "taskId": "$TASK_ID" }
+    },
+    {
+      "kind": "tool",
+      "name": "replaceScopedMusic",
+      "envelopeFromLastTask": true,
+      "args": {
+        "replacements": [{ "trackId": "track.drums", "abc": "D4 z2 z" }]
+      }
+    },
+    {
+      "kind": "tool",
+      "name": "finishTask",
+      "envelopeFromLastTask": "flat",
+      "args": {}
+    }
+  ]
+}

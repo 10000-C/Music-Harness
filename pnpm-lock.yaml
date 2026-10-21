@@ -129,6 +129,21 @@ importers:
         specifier: 4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@24.10.1)(vite@7.2.7(@types/node@24.10.1)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.1))
 
+  apps/eval:
+    dependencies:
+      '@agent-music/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@agent-music/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@agent-music/workstation':
+        specifier: workspace:*
+        version: link:../workstation
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
+
   packages/contracts:
     devDependencies:
       typescript:

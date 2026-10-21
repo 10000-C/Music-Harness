@@ -1,0 +1,17 @@
+{
+  "name": "@agent-music/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx src/cli/index.ts",
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@agent-music/agent": "workspace:*",
+    "@agent-music/contracts": "workspace:*",
+    "@agent-music/workstation": "workspace:*",
+    "zod": "4.1.12"
+  }
+}

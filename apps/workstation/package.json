@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
+  "exports": {
+    "./core-runtime": "./src/core/runtime/index.ts"
+  },
   "scripts": {
     "dev": "cross-env AGENT_MUSIC_FAKE_SERVICES=1 AGENT_MUSIC_INCLUDE_FAKE_SERVICES=1 electron-vite dev",
     "dev:real": "electron-vite dev",
