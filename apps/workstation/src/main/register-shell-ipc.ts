@@ -550,7 +550,9 @@ export const registerShellIpc = (
       window.webContents.send(shellIpcChannels.candidateEvent, notification);
   });
   return () => {
-    window.webContents.off?.('did-finish-load', onDidFinishLoad);
+    if (!window.isDestroyed()) {
+      window.webContents.off?.('did-finish-load', onDidFinishLoad);
+    }
     unsubscribeSnapshot();
     unsubscribeAgent();
     unsubscribeCandidate();

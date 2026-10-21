@@ -18,6 +18,7 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog, showSaveDialog },
 }));
 
+import { ipcMain } from 'electron';
 import { channels, registerShellIpc } from '../src/main/register-shell-ipc.js';
 import {
   chooseExportPath,
@@ -94,6 +95,21 @@ describe('shell Main IPC and dialogs', () => {
     agentEventListener = undefined;
     candidateEventListener = undefined;
     registerShellIpc(window as never, supervisor);
+  });
+
+  it('unregisters handlers after the native window has been destroyed', () => {
+    let destroyed = false;
+    const nativeWindow = {
+      isDestroyed: () => destroyed,
+      get webContents() {
+        if (destroyed) throw new Error('Object has been destroyed');
+        return window.webContents;
+      },
+    };
+    const cleanup = registerShellIpc(nativeWindow as never, supervisor);
+    destroyed = true;
+    expect(cleanup).not.toThrow();
+    expect(ipcMain.removeHandler).toHaveBeenCalledWith(channels.agent);
   });
 
   it('registers the Main request handlers and rejects an invalid restart before the supervisor', async () => {
