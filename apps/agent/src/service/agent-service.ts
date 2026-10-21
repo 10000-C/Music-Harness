@@ -47,6 +47,7 @@ export interface AgentServiceWorkflowPort {
     emit: AgentEventSink,
   ): AgentExecutionId;
   cancelCurrentExecution(projectId: ProjectId): Promise<void>;
+  waitForIdle(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -139,6 +140,11 @@ export class AgentService {
 
   public async shutdown(): Promise<void> {
     await this.dependencies.workflow.shutdown();
+  }
+
+  /** Host-side barrier: resolves after the active execution fully unwinds. */
+  public async waitForIdle(): Promise<void> {
+    await this.dependencies.workflow.waitForIdle();
   }
 
   private assertSessionSwitchAllowed(): void {

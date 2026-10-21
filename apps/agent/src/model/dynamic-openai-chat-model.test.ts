@@ -3,7 +3,9 @@ import { createServer } from 'node:http';
 import { Message } from '@strands-agents/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { AgentExecutionId } from '@agent-music/contracts';
 import type { AgentModelConfig } from '../settings/index.js';
+import { InMemoryDiagnostics } from '../diagnostics/index.js';
 import { DynamicOpenAiChatModel } from './dynamic-openai-chat-model.js';
 
 const servers: ReturnType<typeof createServer>[] = [];
@@ -26,7 +28,11 @@ const startFakeOpenAi = async (responseText: string) => {
         `data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","content":${JSON.stringify(responseText)}},"finish_reason":null}]}\n\n`,
       );
       response.write(
-        'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n',
+        'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
+      );
+      // OpenAI sends usage in a trailing chunk with an empty choices array.
+      response.write(
+        'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"test-model","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n',
       );
       response.end('data: [DONE]\n\n');
     });
@@ -110,5 +116,48 @@ describe('DynamicOpenAiChatModel', () => {
     expect(first.requests[0]).toMatchObject({ model: 'model-a' });
     expect(second.requests[0]).toMatchObject({ model: 'model-b' });
     expect(dynamic.activeConfigurationId).toBe('b');
+  });
+
+  it('reports one started/ended pair per call with the actual configuration and usage', async () => {
+    const fake = await startFakeOpenAi('hello');
+    const config: AgentModelConfig = {
+      id: 'reported',
+      endpoint: fake.endpoint,
+      apiKey: 'key',
+      model: 'reported-model',
+    };
+    const diagnostics = new InMemoryDiagnostics();
+    const model = new DynamicOpenAiChatModel(
+      config,
+      { getActiveModelConfig: () => Promise.resolve(config) },
+      {
+        diagnostics,
+        context: {
+          executionId:
+            '11111111-1111-4111-8111-111111111111' as AgentExecutionId,
+          invocationId: 'invocation-1',
+          repairMode: false,
+        },
+        createCallId: () => 'call-1',
+      },
+    );
+
+    await consume(model);
+
+    const events = diagnostics.snapshot().events;
+    expect(events.map((event) => event.type)).toEqual([
+      'model.call.started',
+      'model.call.ended',
+    ]);
+    expect(events[0]).toMatchObject({
+      type: 'model.call.started',
+      configurationId: 'reported',
+      model: 'reported-model',
+    });
+    expect(events[1]).toMatchObject({
+      type: 'model.call.ended',
+      status: 'success',
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    });
   });
 });

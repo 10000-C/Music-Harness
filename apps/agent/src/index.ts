@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import type { AgentExecutionId, AgentSessionId } from '@agent-music/contracts';
 
 import type { AgentLogger } from './logging/index.js';
+import type { AgentDiagnostics } from './diagnostics/index.js';
 import { RuntimeDescriptorDiscovery } from './mcp/runtime-descriptor.js';
 import { StrandsTaskBootstrapper } from './mcp/task-bootstrapper.js';
 import { StrandsAgentRuntimeFactory } from './runtime/index.js';
 import { readStrandsConversation, SessionRegistry } from './session/index.js';
 import { AgentService } from './service/index.js';
-import { AgentSettingsStore } from './settings/index.js';
+import { AgentSettingsStore, type AgentModelConfig } from './settings/index.js';
 import { AgentWorkflow, type TaskRollbackPort } from './workflow/index.js';
 
 export {
@@ -24,6 +25,14 @@ export {
   type FileAgentLoggerOptions,
 } from './logging/index.js';
 export {
+  InMemoryDiagnostics,
+  noopAgentDiagnostics,
+  type AgentDiagnosticEvent,
+  type AgentDiagnostics,
+  type DiagnosticExecution,
+  type ReportedUsage,
+} from './diagnostics/index.js';
+export {
   HttpTaskRollback,
   HttpTaskRollbackError,
   RuntimeDescriptorDiscovery,
@@ -38,6 +47,11 @@ export type {
   AgentServiceSessionPort,
   AgentServiceWorkflowPort,
 } from './service/index.js';
+export type {
+  ActiveModelSettingsPort,
+  StrandsAgentRuntime,
+  StrandsAgentRuntimeOptions,
+} from './runtime/index.js';
 export { AgentSettingsStore } from './settings/index.js';
 export type { TaskRollbackPort } from './workflow/index.js';
 export type {
@@ -53,9 +67,26 @@ export interface AgentServicePaths {
   readonly runtimeDirectory: string;
 }
 
+/**
+ * The execution-affecting subset read from Agent settings. A frozen in-memory
+ * implementation lets an evaluation pin model and repair policy without
+ * writing into a user's settings file.
+ */
+export interface AgentExecutionSettingsPort {
+  getActiveModelConfig(): Promise<AgentModelConfig>;
+  getMaxRepairAttempts(): Promise<number>;
+}
+
+export interface AgentDiagnosticsOptions {
+  readonly diagnostics: AgentDiagnostics;
+  readonly createInvocationId?: () => string;
+}
+
 export interface CreateAgentServiceOptions {
   readonly paths: AgentServicePaths;
   readonly rollback: TaskRollbackPort;
+  readonly executionSettings?: AgentExecutionSettingsPort;
+  readonly diagnostics?: AgentDiagnosticsOptions;
   readonly createSessionId?: () => AgentSessionId;
   readonly createExecutionId?: () => AgentExecutionId;
   readonly now?: () => string;
@@ -71,7 +102,9 @@ const defaultNow = (): string => new Date().toISOString();
 export const createAgentService = (
   options: CreateAgentServiceOptions,
 ): AgentService => {
-  const settings = new AgentSettingsStore(options.paths.settingsPath);
+  const settings =
+    options.executionSettings ??
+    new AgentSettingsStore(options.paths.settingsPath);
   const sessions = new SessionRegistry({
     indexPath: options.paths.sessionIndexPath,
     createId: options.createSessionId ?? defaultCreateSessionId,
@@ -84,6 +117,9 @@ export const createAgentService = (
     settings,
     descriptors,
     storageRoot: options.paths.sessionStorageRoot,
+    ...(options.diagnostics === undefined
+      ? {}
+      : { diagnostics: options.diagnostics.diagnostics }),
   });
   const coreControl = new StrandsTaskBootstrapper(descriptors);
   const workflow = new AgentWorkflow({
@@ -93,6 +129,16 @@ export const createAgentService = (
     rollback: options.rollback,
     settings,
     createExecutionId: options.createExecutionId ?? defaultCreateExecutionId,
+    ...(options.diagnostics === undefined
+      ? {}
+      : {
+          diagnostics: options.diagnostics.diagnostics,
+          ...(options.diagnostics.createInvocationId === undefined
+            ? {}
+            : {
+                createInvocationId: options.diagnostics.createInvocationId,
+              }),
+        }),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   });
 

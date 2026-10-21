@@ -39,9 +39,7 @@ describe('MusicCoreRuntime', () => {
   it('publishes one Core-scoped descriptor that outlives Project open/close', async () => {
     const { runtime, runtimeDirectory } = await createRuntime();
     const descriptor = await runtime.start();
-    expect(descriptor.endpoint).toMatch(
-      /^http:\/\/127\.0\.0\.1:\d+\/mcp$/,
-    );
+    expect(descriptor.endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     expect(descriptor.instanceToken).toBe('runtime-test-token');
 
     const projectPath = join(runtimeDirectory, 'project');
@@ -50,10 +48,9 @@ describe('MusicCoreRuntime', () => {
     await runtime.project.closeProject();
     expect(runtime.project.getProjectId()).toBeUndefined();
     expect(descriptor.endpoint).toBe(
-      await readFile(
-        join(runtimeDirectory, 'core.json'),
-        'utf8',
-      ).then((source) => (JSON.parse(source) as { endpoint: string }).endpoint),
+      await readFile(join(runtimeDirectory, 'core.json'), 'utf8').then(
+        (source) => (JSON.parse(source) as { endpoint: string }).endpoint,
+      ),
     );
 
     await runtime.close();
@@ -67,8 +64,12 @@ describe('MusicCoreRuntime', () => {
     await runtime.start();
     const projectPath = join(runtimeDirectory, 'project');
     await runtime.project.createProject(projectPath);
+    const projectId = runtime.project.getProjectId();
+    if (projectId === undefined) {
+      throw new Error('Project was not opened');
+    }
     const task = await runtime.candidates.startTask({
-      projectId: runtime.project.getProjectId()!,
+      projectId,
       scope: {
         type: 'wholeProject',
         trackIds: [

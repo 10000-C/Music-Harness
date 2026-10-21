@@ -12,6 +12,11 @@ import type {
 } from '@agent-music/contracts';
 
 import { describeError, type AgentLogger } from '../logging/index.js';
+import {
+  noopAgentDiagnostics,
+  type AgentDiagnostics,
+  type DiagnosticExecution,
+} from '../diagnostics/index.js';
 
 export interface AgentRuntimeResult {
   readonly stopReason: string;
@@ -32,6 +37,7 @@ export interface AgentRuntimeFactoryPort {
     options: {
       readonly repairMode: boolean;
       readonly instructions: string;
+      readonly diagnosticContext?: DiagnosticExecution;
     },
   ): Promise<AgentRuntimePort>;
 }
@@ -73,7 +79,9 @@ export interface AgentWorkflowDependencies {
   readonly operations?: OperationControlPort;
   readonly settings: RepairSettingsPort;
   readonly createExecutionId: () => AgentExecutionId;
+  readonly createInvocationId?: () => string;
   readonly logger?: AgentLogger;
+  readonly diagnostics?: AgentDiagnostics;
 }
 
 export interface StartAgentExecutionInput {
@@ -127,6 +135,7 @@ interface ActiveExecution {
   readonly operationIds: Set<OperationId>;
   invocationAbortController: AbortController | undefined;
   settlement: Promise<void>;
+  terminalStatus: 'completed' | 'failed' | 'cancelled' | undefined;
 }
 
 type InvocationOutcome =
@@ -361,6 +370,7 @@ export class AgentWorkflow {
             },
       invocationAbortController: undefined,
       settlement: Promise.resolve(),
+      terminalStatus: undefined,
     };
     this.active = execution;
     this.logger?.info('agent execution started', {
@@ -370,15 +380,46 @@ export class AgentWorkflow {
       promptChars: input.text.length,
       hasBootstrapTask: execution.task !== undefined,
     });
+    this.diagnostics.record({
+      type: 'execution.started',
+      executionId: execution.executionId,
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+    });
     execution.settlement = this.runExecution(execution, input.text).finally(
       () => {
         if (this.active === execution) {
           this.active = undefined;
         }
+        this.recordSettlement(execution, execution.terminalStatus ?? 'failed');
       },
     );
     void execution.settlement.catch(() => undefined);
     return executionId;
+  }
+
+  /**
+   * Resolves after the active execution's full settlement (including runtime
+   * disposal and rollback), not merely after its terminal event. Rejections are
+   * preserved for the caller that chose to observe them.
+   */
+  public async waitForIdle(): Promise<void> {
+    for (;;) {
+      const execution = this.active;
+      if (execution === undefined) {
+        return;
+      }
+      try {
+        await execution.settlement;
+      } catch {
+        // A rejected settlement is surfaced through the execution's terminal
+        // event; idleness itself only means the execution has fully unwound.
+      }
+    }
+  }
+
+  private get diagnostics(): AgentDiagnostics {
+    return this.dependencies.diagnostics ?? noopAgentDiagnostics;
   }
 
   public isRunning(projectId?: ProjectId): boolean {
@@ -585,6 +626,15 @@ export class AgentWorkflow {
       abortController.abort();
     }
 
+    const diagnosticContext: DiagnosticExecution = {
+      executionId: execution.executionId,
+      invocationId: this.dependencies.createInvocationId?.() ?? 'invocation',
+      repairMode,
+    };
+    this.diagnostics.record({
+      type: 'invocation.started',
+      context: diagnosticContext,
+    });
     const runtime = await this.dependencies.runtimeFactory.create(
       execution.projectId,
       execution.sessionId,
@@ -595,6 +645,7 @@ export class AgentWorkflow {
           taskContext,
           repairValidation,
         ),
+        diagnosticContext,
       },
     );
     let validationFailure: CandidateValidationReport | undefined;
@@ -606,6 +657,11 @@ export class AgentWorkflow {
         const next = await stream.next();
         if (next.done) {
           const stopReason = next.value.stopReason;
+          this.diagnostics.record({
+            type: 'invocation.ended',
+            context: diagnosticContext,
+            stopReason,
+          });
           this.dependencies.logger?.info('agent invocation finished', {
             projectId: execution.projectId,
             executionId: execution.executionId,
@@ -777,6 +833,7 @@ export class AgentWorkflow {
     execution: ActiveExecution,
     status: 'completed' | 'cancelled',
   ): void {
+    execution.terminalStatus = status;
     execution.emit(
       status === 'completed'
         ? {
@@ -799,6 +856,7 @@ export class AgentWorkflow {
     code: string,
     message: string,
   ): void {
+    execution.terminalStatus = 'failed';
     execution.emit({
       type: 'agent.executionFailed',
       projectId: execution.projectId,
@@ -806,6 +864,17 @@ export class AgentWorkflow {
       executionId: execution.executionId,
       code,
       message,
+    });
+  }
+
+  private recordSettlement(
+    execution: ActiveExecution,
+    status: 'completed' | 'failed' | 'cancelled',
+  ): void {
+    this.diagnostics.record({
+      type: 'execution.settled',
+      executionId: execution.executionId,
+      status,
     });
   }
 }
