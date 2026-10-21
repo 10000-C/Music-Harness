@@ -8,7 +8,10 @@ import {
 import type { CommandResult } from '../shared/shell-contracts.js';
 
 const getSettingsPath = (): string =>
-  join(homedir(), '.agent-music', 'settings.json');
+  join(
+    process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music'),
+    'settings.json',
+  );
 
 interface CanonicalModelConfig {
   readonly id: string;
@@ -101,7 +104,8 @@ export const writeAgentSettings = async (
   };
 
   const settingsPath = getSettingsPath();
-  const dirPath = join(homedir(), '.agent-music');
+  const dirPath =
+    process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music');
 
   try {
     await fs.mkdir(dirPath, { recursive: true });

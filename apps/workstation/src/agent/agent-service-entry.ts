@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +9,7 @@ import {
   RuntimeDescriptorDiscovery,
   createAgentService,
   createFileAgentLogger,
+  createFileAgentDiagnostics,
   describeError,
 } from '@agent-music/agent';
 
@@ -69,6 +71,16 @@ const service = createAgentService({
     descriptors: new RuntimeDescriptorDiscovery(runtimeDirectory),
   }),
   logger,
+  ...(process.env.AGENT_MUSIC_DIAGNOSTICS === '1'
+    ? {
+        diagnostics: {
+          diagnostics: createFileAgentDiagnostics(
+            join(agentMusicHome, 'agent', 'diagnostics', 'events.jsonl'),
+          ),
+          createInvocationId: randomUUID,
+        },
+      }
+    : {}),
 });
 
 const entrypoint = new AgentProcessEntrypoint(service, emit, logger);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
 import {
   readAgentSettings,
   writeAgentSettings,
@@ -88,13 +89,53 @@ describe('settings-manager', () => {
     });
     expect(fs.writeFile).toHaveBeenCalledWith(
       expect.stringMatching(/\.tmp$/),
-      JSON.stringify(validSettings, null, 2),
+      JSON.stringify(
+        {
+          formatVersion: 1,
+          activeModelConfigId: 'default',
+          modelConfigs: [
+            {
+              id: 'default',
+              endpoint: validSettings.baseUrl,
+              apiKey: validSettings.apiKey,
+              model: validSettings.model,
+            },
+          ],
+          agent: { maxRepairAttempts: 2 },
+        },
+        null,
+        2,
+      ),
       'utf8',
     );
     expect(fs.rename).toHaveBeenCalledWith(
       expect.stringMatching(/\.tmp$/),
       expect.not.stringMatching(/\.tmp$/),
     );
+  });
+
+  it('reads and writes the same isolated home used by Agent and Core', async () => {
+    vi.stubEnv('AGENT_MUSIC_HOME', join('isolated', 'home'));
+    try {
+      vi.mocked(fs.readFile).mockResolvedValueOnce('{}');
+      await readAgentSettings();
+      await writeAgentSettings({
+        provider: 'custom',
+        baseUrl: 'http://localhost/v1',
+        apiKey: 'key',
+        model: 'test',
+      });
+      expect(fs.readFile).toHaveBeenCalledWith(
+        join('isolated', 'home', 'settings.json'),
+        'utf8',
+      );
+      expect(fs.rename).toHaveBeenCalledWith(
+        join('isolated', 'home', 'settings.json.tmp'),
+        join('isolated', 'home', 'settings.json'),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('handles write failures gracefully without throwing', async () => {

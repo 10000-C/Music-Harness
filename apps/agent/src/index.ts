@@ -26,7 +26,9 @@ export {
 } from './logging/index.js';
 export {
   InMemoryDiagnostics,
+  createFileAgentDiagnostics,
   noopAgentDiagnostics,
+  type DiagnosticRecord,
   type AgentDiagnosticEvent,
   type AgentDiagnostics,
   type DiagnosticExecution,
