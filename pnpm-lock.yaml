@@ -59,6 +59,24 @@ importers:
         specifier: 3.1127.0
         version: 3.1127.0
 
+  apps/eval:
+    dependencies:
+      '@agent-music/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@agent-music/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@agent-music/workstation':
+        specifier: workspace:*
+        version: link:../workstation
+      playwright-core:
+        specifier: 1.64.1
+        version: 1.64.1
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
+
   apps/workstation:
     dependencies:
       '@agent-music/agent':
@@ -128,21 +146,6 @@ importers:
       vitest:
         specifier: 4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@24.10.1)(vite@7.2.7(@types/node@24.10.1)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.1))
-
-  apps/eval:
-    dependencies:
-      '@agent-music/agent':
-        specifier: workspace:*
-        version: link:../agent
-      '@agent-music/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@agent-music/workstation':
-        specifier: workspace:*
-        version: link:../workstation
-      zod:
-        specifier: 4.1.12
-        version: 4.1.12
 
   packages/contracts:
     devDependencies:
@@ -3804,6 +3807,14 @@ packages:
       }
     engines: { node: '>=16.20.0' }
 
+  playwright-core@1.64.1:
+    resolution:
+      {
+        integrity: sha512-BC4s8y6SEVA6Q1rSxZTto8hI1KUI3xXlHGZgvGqP4IqPdI/a6FX9H29IDNz7vKo9l21b6LfYosScPL6M3xxyDQ==,
+      }
+    engines: { node: '>=20' }
+    hasBin: true
+
   postcss@8.5.25:
     resolution:
       {
@@ -6954,6 +6965,8 @@ snapshots:
   picomatch@4.0.5: {}
 
   pkce-challenge@5.0.1: {}
+
+  playwright-core@1.64.1: {}
 
   postcss@8.5.25:
     dependencies:
