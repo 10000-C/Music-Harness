@@ -1,17 +1,5 @@
-import {
-  CurrentPlaybackReader,
-  ProjectFoundation,
-  ProjectIpcHandler,
-} from './index.js';
-import {
-  CandidateCleanupManager,
-  CandidateGitRepository,
-  CandidateIpcHandler,
-  CandidatePlaybackReader,
-  CandidateTransaction,
-} from '../candidate/index.js';
-import { CompositionPipeline } from '../composition/index.js';
-import { randomUUID } from 'node:crypto';
+import { ProjectIpcHandler } from './index.js';
+import { CandidateIpcHandler } from '../candidate/index.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -37,22 +25,29 @@ import type {
 } from '../../shared/playback-bridge.js';
 import { currentPlaybackFailure } from './current-playback-response.js';
 import { createAutoApproveConfirmation } from '../mcp/auto-approve-confirmation.js';
-import { MusicCoreMcpHttpServer } from '../mcp/music-core-mcp-server.js';
-import { MusicCoreToolHost } from '../mcp/music-core-tool-host.js';
+import { MusicCoreRuntime } from '../runtime/index.js';
 
 const service: ServiceKind = 'core';
-const foundation = new ProjectFoundation();
-const handler = new ProjectIpcHandler(foundation);
-const playback = new CurrentPlaybackReader(foundation);
-const candidateRepository = new CandidateGitRepository();
-const candidateTransaction = new CandidateTransaction({
-  project: foundation,
-  composition: new CompositionPipeline(),
-  repository: candidateRepository,
-  cleanup: new CandidateCleanupManager(candidateRepository),
-  createId: randomUUID,
-  now: () => new Date().toISOString(),
+
+/**
+ * Shared user-level Agent Music home. The Agent process resolves the same
+ * root (settings, session storage, runtime descriptor discovery), so both
+ * sides must agree on the override and the default.
+ */
+const agentMusicHome =
+  process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music');
+
+const confirmation = createAutoApproveConfirmation();
+const coreRuntime = new MusicCoreRuntime({
+  runtimeDirectory: join(agentMusicHome, 'runtime'),
+  generationPlanConfirmation: confirmation.generationPlan,
+  scopeExtensionConfirmation: confirmation.scopeExtension,
 });
+const foundation = coreRuntime.project;
+const handler = new ProjectIpcHandler(foundation);
+const playback = coreRuntime.currentPlayback;
+const candidateTransaction = coreRuntime.candidates;
+const candidatePlayback = coreRuntime.candidatePlayback;
 /**
  * One monotonic wire sequence for ALL Candidate/Task events — both the
  * onStateChange pushes (Agent/MCP path) and the command responses from
@@ -69,29 +64,7 @@ const candidateHandler = new CandidateIpcHandler(
   candidateTransaction,
   nextCandidateSequence,
 );
-const candidatePlayback = new CandidatePlaybackReader(candidateTransaction);
-
-/**
- * Shared user-level Agent Music home. The Agent process resolves the same
- * root (settings, session storage, runtime descriptor discovery), so both
- * sides must agree on the override and the default.
- */
-const agentMusicHome =
-  process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music');
-
-const confirmation = createAutoApproveConfirmation();
-const toolHost = new MusicCoreToolHost({
-  agent: candidateTransaction,
-  control: candidateTransaction,
-  generationPlanConfirmation: confirmation.generationPlan,
-  scopeExtensionConfirmation: confirmation.scopeExtension,
-});
-const mcpServer = new MusicCoreMcpHttpServer({
-  resolveProjectId: () => foundation.getProjectId(),
-  runtimeDirectory: join(agentMusicHome, 'runtime'),
-  toolHost,
-  control: candidateTransaction,
-});
+const mcpServer = coreRuntime.mcpServer;
 
 let commandQueue = Promise.resolve();
 const utilityParentPort = (
