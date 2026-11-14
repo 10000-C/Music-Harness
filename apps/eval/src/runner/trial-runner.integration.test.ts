@@ -51,6 +51,63 @@ describe('production desktop trials', () => {
     },
   );
 
+  it.each(['tool-error', 'budget'])(
+    'observes %s through production event propagation',
+    async (scenario) => {
+      const directory = await mkdtemp(join(tmpdir(), 'desktop-negative-'));
+      try {
+        const evalCase = evalCaseSchema.parse({
+          schemaVersion: 1,
+          id: scenario,
+          turns: [
+            { mode: 'generation', text: 'Exercise the production error path.' },
+          ],
+          budget: {
+            wallTimeMs: 20_000,
+            ...(scenario === 'budget' ? { maxModelCalls: 1 } : {}),
+          },
+          script:
+            scenario === 'budget'
+              ? [{ kind: 'text', text: 'Delayed response.', delayMs: 3000 }]
+              : [
+                  {
+                    kind: 'tool',
+                    name: 'getTaskContext',
+                    args: { taskId: '11111111-1111-4111-8111-111111111111' },
+                  },
+                  { kind: 'text', text: 'The Task could not be found.' },
+                ],
+        });
+        const trial = await runTrial({
+          trialId: scenario,
+          runsRoot: directory,
+          evalCase,
+          variant,
+        });
+        expect(trial.validity).toBe('valid');
+        expect(trial.cleanupErrors).toEqual([]);
+        if (scenario === 'budget') {
+          expect(trial.executionOutcome).toBe('budgetExceeded');
+        } else {
+          const trace = await readFile(
+            join(directory, 'trials', scenario, 'trace.jsonl'),
+            'utf8',
+          );
+          expect(trace).toContain('tool.call.ended');
+          expect(trace).toContain('"status":"error"');
+          expect(trial.turns[0]?.assistantText).toContain('could not be found');
+        }
+      } finally {
+        await rm(directory, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 100,
+        });
+      }
+    },
+  );
+
   it('continues the same production session and Candidate across turns', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'desktop-multiturn-'));
     try {
