@@ -279,7 +279,9 @@ export class ScriptedProvider {
   private failure: string | undefined;
   private requestCount = 0;
 
-  public constructor(private readonly script: EvalCase['script']) {}
+  public constructor(
+    private readonly script: NonNullable<EvalCase['script']>,
+  ) {}
 
   public async start(): Promise<string> {
     const server = createServer((request, response) => {
@@ -383,7 +385,14 @@ export class ScriptedProvider {
     }
     if (step.kind === 'text') {
       this.stepIndex += 1;
-      writeText(response, step.text);
+      if (step.delayMs) {
+        const timer = setTimeout(() => {
+          if (!response.destroyed) writeText(response, step.text);
+        }, step.delayMs);
+        timer.unref();
+      } else {
+        writeText(response, step.text);
+      }
       return;
     }
     this.awaitingToolResult = true;

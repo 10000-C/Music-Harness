@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,6 +139,26 @@ export class DesktopDriver {
       await app.close().catch(() => undefined);
       throw error;
     }
+  }
+
+  async buildHashes(): Promise<Readonly<Record<string, string>>> {
+    const files = [
+      'main/index.js',
+      'main/agent-service-entry.js',
+      'main/project-service-entry.js',
+      'preload/index.cjs',
+      'renderer/index.html',
+    ];
+    return Object.fromEntries(
+      await Promise.all(
+        files.map(async (file): Promise<[string, string]> => [
+          file,
+          createHash('sha256')
+            .update(await readFile(join(workstationDirectory, 'out', file)))
+            .digest('hex'),
+        ]),
+      ),
+    );
   }
 
   agent(command: AgentCommand): ReturnType<DesktopBridge['dispatchAgent']> {

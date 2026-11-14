@@ -54,19 +54,26 @@ export const runExperiment = async (
   options: RunExperimentOptions,
 ): Promise<ExperimentSummary> => {
   const root = resolve(options.runsRoot, options.experimentId);
-  await mkdir(root, { recursive: true });
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(options.experimentId))
+    throw new Error('Invalid experiment ID');
   const repeats = options.trials ?? 1;
+  if (!Number.isInteger(repeats) || repeats < 1)
+    throw new Error('Trials must be a positive integer');
+  const cases = await Promise.all(
+    (await caseDirectories(options.suiteDirectory)).map(readCase),
+  );
+  const selected = cases.filter(
+    ({ evalCase }) =>
+      options.filterCaseId === undefined ||
+      evalCase.id === options.filterCaseId,
+  );
+  if (selected.length === 0) throw new Error('No matching evaluation cases');
+  await mkdir(resolve(options.runsRoot), { recursive: true });
+  await mkdir(root);
   const summaries: { trialId: string; caseId: string; verdict: string }[] = [];
   const graded: { trial: TrialArtifact; verdict: string }[] = [];
 
-  for (const directory of await caseDirectories(options.suiteDirectory)) {
-    const { evalCase, oracle } = await readCase(directory);
-    if (
-      options.filterCaseId !== undefined &&
-      evalCase.id !== options.filterCaseId
-    ) {
-      continue;
-    }
+  for (const { evalCase, oracle } of selected) {
     for (let attempt = 1; attempt <= repeats; attempt += 1) {
       const trialId = `${evalCase.id}-${String(attempt)}`;
       const trial = await runTrial({
@@ -106,9 +113,16 @@ export const runExperiment = async (
     trials: summaries,
     taskSuccesses: successes,
     taskTrials: graded.length,
-    costPerSuccess:
-      successes === 0 ? null : Math.round(totalTokens / successes),
+    tokensPerSuccess:
+      successes === 0 ||
+      graded.some(({ trial }) => trial.usage.status === 'missing')
+        ? null
+        : Math.round(totalTokens / successes),
+    usageComplete: graded.every(
+      ({ trial }) => trial.usage.status === 'reported',
+    ),
     totalReportedTokens: totalTokens,
+    target: 'production-desktop',
   };
   await writeFile(
     join(root, 'report.json'),

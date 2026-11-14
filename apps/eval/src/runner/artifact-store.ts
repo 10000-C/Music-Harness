@@ -30,6 +30,12 @@ export class ArtifactStore {
     await writeAtomic(join(this.trialDirectory, name), content);
   }
 
+  public async writeBytes(name: string, bytes: Uint8Array): Promise<void> {
+    const path = join(this.trialDirectory, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes, { mode: 0o600 });
+  }
+
   public async writeManifest(artifact: TrialArtifact): Promise<string> {
     const path = join(this.trialDirectory, 'manifest.json');
     await writeAtomic(path, `${JSON.stringify(artifact, null, 2)}\n`);

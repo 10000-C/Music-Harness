@@ -8,7 +8,6 @@
       "text": "Create a one-bar drum groove."
     }
   ],
-  "approvals": [{ "kind": "generationPlan", "decision": "approved" }],
   "budget": { "wallTimeMs": 120000 },
   "script": [
     {

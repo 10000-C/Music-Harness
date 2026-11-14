@@ -1,7 +1,6 @@
 export {
   evalCaseSchema,
   oracleSchema,
-  type ApprovalRule,
   type EvalCase,
   type EvalTurn,
   type ExpectedOutcome,
@@ -9,6 +8,7 @@ export {
   type ScriptStep,
 } from './eval-case.js';
 export type {
+  MusicEvidence,
   EvaluationValidity,
   ExecutionOutcome,
   GradeEntry,

@@ -26,14 +26,13 @@
       "name": "replaceScopedMusic",
       "envelopeFromLastTask": true,
       "args": {
-        "replacements": [{ "trackId": "track.drums", "abc": "D4 z2 z" }]
+        "replacements": [{ "trackId": "track.drums", "abc": "D4" }]
       }
     },
     {
-      "kind": "tool",
-      "name": "finishTask",
-      "envelopeFromLastTask": "flat",
-      "args": {}
+      "kind": "text",
+      "text": "Waiting for user feedback.",
+      "delayMs": 2000
     }
   ]
 }

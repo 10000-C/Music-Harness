@@ -36,21 +36,50 @@ const required = (args: readonly string[], name: string): string => {
   return value;
 };
 
+const API_KEY_ENV = 'MUSIC_EVAL_API_KEY';
+
+/**
+ * Real-provider variants name an environment variable instead of carrying a
+ * secret. A key pasted into a variant file would be copied into every
+ * experiment manifest and shared report.
+ */
 const readVariant = async (path: string): Promise<TrialVariant> => {
   const parsed = JSON.parse(
     await readFile(path, 'utf8'),
-  ) as Partial<TrialVariant>;
+  ) as Partial<TrialVariant> & { readonly apiKeyEnv?: unknown };
   if (typeof parsed.id !== 'string' || parsed.id.length === 0) {
     throw new Error('Variant needs an id');
+  }
+  if ('apiKey' in parsed) {
+    throw new Error(
+      'Variants must not contain apiKey; set MUSIC_EVAL_API_KEY instead',
+    );
+  }
+  const envName =
+    typeof parsed.apiKeyEnv === 'string' ? parsed.apiKeyEnv : API_KEY_ENV;
+  const realProvider =
+    typeof parsed.endpoint === 'string' && typeof parsed.model === 'string';
+  if (!realProvider) {
+    if (parsed.endpoint !== undefined || parsed.model !== undefined) {
+      throw new Error('A real-provider variant needs both endpoint and model');
+    }
+    return {
+      id: parsed.id,
+      maxRepairAttempts: parsed.maxRepairAttempts ?? 2,
+    };
+  }
+  const apiKey = process.env[envName];
+  if (apiKey === undefined || apiKey.length === 0) {
+    throw new Error(
+      `Missing ${envName} for real-provider variant "${parsed.id}"`,
+    );
   }
   return {
     id: parsed.id,
     maxRepairAttempts: parsed.maxRepairAttempts ?? 2,
-    ...(typeof parsed.endpoint === 'string'
-      ? { endpoint: parsed.endpoint }
-      : {}),
-    ...(typeof parsed.apiKey === 'string' ? { apiKey: parsed.apiKey } : {}),
-    ...(typeof parsed.model === 'string' ? { model: parsed.model } : {}),
+    endpoint: parsed.endpoint,
+    model: parsed.model,
+    apiKey,
   };
 };
 
