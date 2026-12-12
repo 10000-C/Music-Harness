@@ -1667,37 +1667,98 @@ select {
 
 .arrangement-map__header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 18px 8px;
+  padding: 12px 18px 10px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .arrangement-map__header h2 {
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
-.arrangement-map__header p {
+.arrangement-map__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.arrangement-map__position {
+  padding: 2px 8px;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.arrangement-map__position[data-active='true'] {
+  color: #ffffff;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.arrangement-map__length {
   color: var(--text-muted);
-  font-size: 11.5px;
 }
 
 .arrangement-map__ruler {
   display: grid;
   grid-template-columns: var(--arrangement-header-width) minmax(0, 1fr);
-  align-items: end;
+  align-items: stretch;
   padding-right: var(--arrangement-right-pad);
   background: rgba(255, 255, 255, 0.015);
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.arrangement-map__ruler > div {
+.arrangement-map__ruler-label {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.arrangement-map__ruler-track {
   position: relative;
   height: 100%;
+  user-select: none;
+  touch-action: none;
+}
+
+.arrangement-map[data-seekable='true'] .arrangement-map__ruler-track,
+.arrangement-map[data-seekable='true'] .arrangement-map__clips {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.arrangement-map[data-scrubbing='true'] {
+  user-select: none;
+}
+
+.arrangement-map[data-scrubbing='true'] .arrangement-map__ruler-track,
+.arrangement-map[data-scrubbing='true'] .arrangement-map__clips {
+  cursor: grabbing;
+}
+
+.arrangement-map__ruler-track:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 
 .arrangement-map__ruler small {
@@ -1709,6 +1770,7 @@ select {
   font-size: 10.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
   transform: translateX(-50%);
 }
 
@@ -1750,7 +1812,18 @@ select {
   padding-right: var(--arrangement-right-pad);
 }
 
-/* Precision Laser Playhead */
+/* Subtle Hover Scrubbing Guide */
+.arrangement-map__hover-line {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  pointer-events: none;
+  background: rgba(164, 151, 255, 0.36);
+}
+
+/* Precision Laser Playhead with Draggable Cap */
 .arrangement-map__playhead {
   position: absolute;
   z-index: 6;
@@ -1770,16 +1843,47 @@ select {
 .arrangement-map__playhead::before {
   content: '';
   position: absolute;
-  top: -4px;
+  top: -5px;
   left: 50%;
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   background: #ffffff;
   border-radius: 50%;
   transform: translateX(-50%);
   box-shadow:
-    0 0 0 2px rgba(139, 124, 246, 0.45),
-    0 0 12px rgba(255, 255, 255, 0.65);
+    0 0 0 2px rgba(139, 124, 246, 0.55),
+    0 0 12px rgba(255, 255, 255, 0.7);
+  transition:
+    transform 120ms var(--ease-out),
+    box-shadow 140ms ease;
+}
+
+.arrangement-map__playhead-handle {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  width: 22px;
+  height: 28px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.arrangement-map[data-scrubbing='true'] .arrangement-map__playhead {
+  width: 2px;
+  box-shadow: 0 0 16px rgba(164, 151, 255, 0.8);
+}
+
+.arrangement-map[data-scrubbing='true'] .arrangement-map__playhead::before {
+  transform: translateX(-50%) scale(1.22);
+  box-shadow:
+    0 0 0 3px rgba(164, 151, 255, 0.75),
+    0 0 18px rgba(255, 255, 255, 0.9);
+}
+
+.arrangement-map[data-scrubbing='true'] .arrangement-map__playhead-handle {
+  cursor: grabbing;
 }
 
 .arrangement-map__track {

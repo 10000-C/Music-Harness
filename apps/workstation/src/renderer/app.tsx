@@ -791,6 +791,9 @@ const DemoApp = () => {
               onToggleSolo={(trackId) => {
                 toggleSetValue(setSoloTrackIds, trackId);
               }}
+              onSeek={(tick) => {
+                store.dispatch({ type: 'ui/playbackTickChanged', tick });
+              }}
             />
             {!candidateReady && (
               <ToneConsole
@@ -1844,6 +1847,12 @@ const LiveProjectWorkspace = () => {
                           type: 'setSolo',
                           trackId,
                           solo: !soloTrackIds.has(trackId),
+                        })
+                      }
+                      onSeek={(tick) =>
+                        void sendPlayback({
+                          type: 'seek',
+                          tick,
                         })
                       }
                     />
