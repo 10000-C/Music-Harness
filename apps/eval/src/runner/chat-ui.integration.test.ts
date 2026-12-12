@@ -128,6 +128,20 @@ it('shows MCP progress and lets the user audition, switch and discard the genera
       .poll(() => candidate.getAttribute('aria-pressed'), { timeout: 5000 })
       .toBe('true');
     await drums.waitFor();
+    for (const [track, preset] of Object.entries({
+      Drums: 'Standard Kit',
+      Bass: 'Fingered Bass',
+      Guitar: 'Clean Guitar',
+      Piano: 'Grand Piano',
+      Strings: 'String Ensemble',
+      Winds: 'Flute',
+    })) {
+      await page.getByRole('button', { name: `Show ${track} sound` }).click();
+      await page
+        .locator('.tone-console__profile')
+        .getByText(preset, { exact: true })
+        .waitFor();
+    }
     if (directory)
       await page.screenshot({ path: join(directory, 'candidate.png') });
     const playhead = page.locator('.arrangement-map__playhead');

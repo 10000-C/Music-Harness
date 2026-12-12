@@ -1,3 +1,4 @@
+import { trackInstruments } from '../../shared/track-instruments.js';
 import { useState, useEffect, useRef } from 'react';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/SlidersHorizontal';
 import { XIcon } from '@phosphor-icons/react/X';
@@ -11,55 +12,6 @@ interface ToneConsoleProps {
   readonly onToggleMute: (trackId: TrackId) => void;
   readonly onToggleSolo: (trackId: TrackId) => void;
 }
-
-const soundProfile: Readonly<
-  Record<
-    TrackId,
-    readonly [
-      readonly [string, string],
-      readonly [string, string],
-      readonly [string, string],
-      readonly [string, string],
-    ]
-  >
-> = {
-  'track.keys': [
-    ['Grand Piano', 'Close felt'],
-    ['Tone', 'Warm · 58%'],
-    ['Space', 'Room · 26%'],
-    ['Dynamics', 'Soft touch'],
-  ],
-  'track.guitar': [
-    ['Clean Guitar', 'Dreamy chorus'],
-    ['Tone', 'Bright · 58%'],
-    ['Space', 'Wide · 72%'],
-    ['Dynamics', 'Present · 68%'],
-  ],
-  'track.bass': [
-    ['Finger Bass', 'Round core'],
-    ['Tone', 'Dark · 44%'],
-    ['Space', 'Dry'],
-    ['Dynamics', 'Even · 62%'],
-  ],
-  'track.strings': [
-    ['Warm Strings', 'Soft ensemble'],
-    ['Tone', 'Silky · 64%'],
-    ['Space', 'Hall · 64%'],
-    ['Dynamics', 'Gentle swell'],
-  ],
-  'track.drums': [
-    ['Standard Kit', 'Tight kit'],
-    ['Tone', 'Crisp · 61%'],
-    ['Space', 'Short room'],
-    ['Dynamics', 'Punch · 73%'],
-  ],
-  'track.winds': [
-    ['Ensemble Winds', 'Open air'],
-    ['Tone', 'Breathy · 54%'],
-    ['Space', 'Hall · 48%'],
-    ['Dynamics', 'Light rise'],
-  ],
-};
 
 export const ToneConsole = ({
   trackId,
@@ -80,6 +32,13 @@ export const ToneConsole = ({
   }, [trackId]);
 
   const track = trackPresentation[trackId];
+  const instrument = trackInstruments[trackId];
+  const details = [
+    ['Instrument', instrument.label],
+    ['SoundFont', 'FluidR3 GM'],
+    ['MIDI channel', String(instrument.channel + 1)],
+    ['Program (0–127)', String(instrument.program)],
+  ] as const;
 
   if (collapsed) {
     return (
@@ -109,10 +68,7 @@ export const ToneConsole = ({
       <header className="tone-console__header">
         <span>
           <h2 id="tone-console-title">Sound character · {track.label}</h2>
-          <p>
-            Current listening profile. Advanced shaping is intentionally kept
-            out of P0.
-          </p>
+          <p>General MIDI · default track preset</p>
         </span>
         <div
           className="tone-console__actions"
@@ -152,18 +108,10 @@ export const ToneConsole = ({
         </div>
       </header>
       <div className="tone-console__profile">
-        {soundProfile[trackId].map(([label, value], index) => (
+        {details.map(([label, value]) => (
           <article key={label}>
             <span>{label}</span>
-            <strong>{value}</strong>
-            <i
-              style={
-                {
-                  '--track-color': track.color,
-                  '--amount': `${String(42 + index * 13)}%`,
-                } as React.CSSProperties
-              }
-            />
+            <strong title={value}>{value}</strong>
           </article>
         ))}
       </div>

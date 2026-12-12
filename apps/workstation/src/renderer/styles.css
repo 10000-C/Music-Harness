@@ -4651,22 +4651,6 @@ body {
   font-size: 10px;
   font-weight: 500;
 }
-.tone-console__profile i {
-  position: relative;
-  display: block;
-  height: 3px;
-  margin-top: 10px;
-  background: rgba(255, 255, 255, 0.11);
-  border-radius: 999px;
-}
-.tone-console__profile i::before {
-  display: block;
-  width: var(--amount);
-  height: 100%;
-  content: '';
-  background: var(--track-color, #a783ff);
-  border-radius: inherit;
-}
 
 .workspace-content:has(.candidate-stage) .arrangement-map {
   min-height: 0;
@@ -5428,22 +5412,6 @@ button:active {
   margin-top: 3px !important;
 }
 
-/* 2. Precision Faders (FabFilter / Logic Pro style) */
-.tone-console__profile i {
-  height: 2px !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  margin-top: 12px !important;
-  border-radius: 2px !important;
-  overflow: visible !important;
-}
-
-.tone-console__profile i::before {
-  background: var(--track-color, #a78bfa) !important;
-  box-shadow: 0 0 8px var(--track-color, rgba(167, 139, 250, 0.6)) !important;
-  border-radius: 2px !important;
-  transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
-
 /* ==========================================================================
    IMPECCABLE OVERRIDES: PHASE 6 (SPATIAL DECONSTRUCTION & SILKY UI)
    ========================================================================== */
@@ -5516,9 +5484,6 @@ button:active {
 .tone-console__profile strong {
   margin-top: 1px !important;
 }
-.tone-console__profile i {
-  margin-top: 8px !important;
-}
 
 /* 4. Arrangement Header Alignment */
 .arrangement-map__header {
@@ -5546,13 +5511,10 @@ button:active {
    IMPECCABLE OVERRIDES: PHASE 7 (FLOATING HUD & DE-CLUTTER)
    ========================================================================== */
 
-/* 1. Contextual HUD (Floating Tone Console) */
 .tone-console {
-  position: absolute !important;
-  bottom: 24px !important;
-  left: 50% !important;
-  transform: translateX(-50%) !important;
-  width: min(850px, calc(100% - 48px)) !important;
+  position: relative;
+  align-self: center;
+  width: min(850px, 100%);
   min-height: auto !important;
   flex: none !important;
   background: rgba(18, 18, 24, 0.45) !important;
@@ -5566,11 +5528,6 @@ button:active {
 }
 .tone-console__header {
   border-bottom: 1px solid rgba(255, 255, 255, 0.03) !important;
-}
-
-/* Prevent timeline tracks from being hidden permanently under HUD */
-.arrangement-map {
-  padding-bottom: 160px !important;
 }
 
 /* 2. Slop Copy Eradication (Delete verbose explanations) */
@@ -5705,24 +5662,6 @@ button:active {
   text-shadow: 0 0 4px rgba(255, 255, 255, 0.8) !important;
 }
 
-/* 2. Compact Widget HUD for Tone Console */
-.tone-console {
-  left: auto !important;
-  right: 24px !important;
-  transform: none !important;
-  width: 380px !important;
-  border-radius: 16px !important;
-}
-.tone-console__profile {
-  display: grid !important;
-  grid-template-columns: 1fr 1fr !important;
-  gap: 12px !important;
-  padding: 16px !important;
-}
-.arrangement-map {
-  padding-bottom: 24px !important; /* Reset Phase 7 hack, let timeline stretch completely */
-}
-
 /* ==========================================================================
    IMPECCABLE OVERRIDES: PHASE 10 (GRID ALIGNMENT & WIDE HUD)
    ========================================================================== */
@@ -5739,18 +5678,6 @@ button:active {
 .arrangement-map__tracks {
   padding-left: 0 !important;
   padding-right: 0 !important;
-}
-
-/* 2. Restore Wide Floating HUD */
-.tone-console {
-  left: 50% !important;
-  right: auto !important;
-  transform: translateX(-50%) !important;
-  width: min(850px, calc(100% - 48px)) !important;
-}
-.tone-console__profile {
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
 }
 
 /* ==========================================================================
@@ -5770,12 +5697,12 @@ button:active {
 }
 
 .tone-console__profile {
-  gap: 16px !important;
-  padding: 24px 28px !important;
+  gap: 8px !important;
+  padding: 10px 14px 14px !important;
 }
 
 .tone-console__profile article {
-  padding: 16px 18px !important;
+  padding: 10px 12px !important;
   background: rgba(255, 255, 255, 0.04) !important;
   border: 1px solid rgba(255, 255, 255, 0.06) !important;
   border-radius: 12px !important;
@@ -5794,22 +5721,7 @@ button:active {
 
 .tone-console__profile strong {
   font-size: 14px !important;
-  margin-bottom: 12px !important;
   color: rgba(255, 255, 255, 0.95) !important;
-}
-
-.tone-console__profile i {
-  height: 4px !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  border-radius: 2px !important;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4) !important;
-  margin-top: 14px !important;
-}
-
-.tone-console__profile i::before {
-  border-radius: 2px !important;
-  box-shadow: 0 0 10px var(--track-color, #a783ff) !important;
-  filter: brightness(1.2) saturate(1.2) !important;
 }
 
 /* 3. Right Agent Chat Polish */

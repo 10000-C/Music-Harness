@@ -1,3 +1,4 @@
+import { trackInstruments } from '../../shared/track-instruments.js';
 import type {
   RendererTimelineViewModel,
   TrackId,
@@ -13,15 +14,6 @@ interface TrackSidebarProps {
   readonly onToggleMute: (trackId: TrackId) => void;
   readonly onToggleSolo: (trackId: TrackId) => void;
 }
-
-const instrumentLabel: Readonly<Record<TrackId, string>> = {
-  'track.keys': 'Grand Piano',
-  'track.guitar': 'Clean Guitar',
-  'track.bass': 'Finger Bass',
-  'track.strings': 'Warm Strings',
-  'track.drums': 'Standard Kit',
-  'track.winds': 'Ensemble Winds',
-};
 
 export const TrackSidebar = ({
   timeline,
@@ -68,7 +60,7 @@ export const TrackSidebar = ({
                 >
                   <span>{presentation.shortLabel}</span>
                   <strong>{presentation.label}</strong>
-                  <small>{instrumentLabel[track.trackId]}</small>
+                  <small>{trackInstruments[track.trackId].label}</small>
                 </button>
                 <div className="project-track__mix">
                   <button
