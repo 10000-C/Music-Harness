@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CaretLeftIcon } from '@phosphor-icons/react/CaretLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
 import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
@@ -69,18 +70,47 @@ export const ProjectHeader = ({
   onTogglePlayback = noopTogglePlayback,
 }: ProjectHeaderProps) => {
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    readonly top: number;
+    readonly right: number;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) {
+      setMenuPosition(null);
+      return undefined;
+    }
+    const updatePosition = (): void => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect === undefined) return;
+      setMenuPosition({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
     const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
       if (
-        menuRef.current !== null &&
-        event.target instanceof Node &&
-        !menuRef.current.contains(event.target)
+        triggerRef.current?.contains(target) === true ||
+        dropdownRef.current?.contains(target) === true
       ) {
-        setMenuOpen(false);
+        return;
       }
+      setMenuOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') setMenuOpen(false);
@@ -223,8 +253,9 @@ export const ProjectHeader = ({
           <div className="project-header__actions">
             <span data-tone={statusTone}>{statusLabel}</span>
             {projectActions && (
-              <div className="project-menu" ref={menuRef}>
+              <div className="project-menu">
                 <button
+                  ref={triggerRef}
                   type="button"
                   className="project-menu__trigger"
                   aria-label="Project actions"
@@ -237,49 +268,58 @@ export const ProjectHeader = ({
                 >
                   <DotsThreeIcon size={18} weight="bold" />
                 </button>
-                {menuOpen && (
-                  <div
-                    className="project-menu__dropdown"
-                    role="menu"
-                    aria-label="Project controls"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={projectActions.disabled}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        projectActions.onSaveAs();
+                {menuOpen &&
+                  menuPosition !== null &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <div
+                      ref={dropdownRef}
+                      className="project-menu__dropdown"
+                      role="menu"
+                      aria-label="Project controls"
+                      style={{
+                        top: `${String(menuPosition.top)}px`,
+                        right: `${String(menuPosition.right)}px`,
                       }}
                     >
-                      Save As…
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={projectActions.disabled}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        projectActions.onRecoverCurrent();
-                      }}
-                    >
-                      Recover Current
-                    </button>
-                    <div className="project-menu__divider" role="separator" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="project-menu__danger"
-                      disabled={projectActions.disabled}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        projectActions.onCloseProject();
-                      }}
-                    >
-                      Close Project
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onSaveAs();
+                        }}
+                      >
+                        Save As…
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onRecoverCurrent();
+                        }}
+                      >
+                        Recover Current
+                      </button>
+                      <div className="project-menu__divider" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="project-menu__danger"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onCloseProject();
+                        }}
+                      >
+                        Close Project
+                      </button>
+                    </div>,
+                    document.body,
+                  )}
               </div>
             )}
           </div>
