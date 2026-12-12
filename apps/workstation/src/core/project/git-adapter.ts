@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { ProjectError } from './project-error.js';
 
 const execFileAsync = promisify(execFile);
-export const AUTHORITY_FILES = ['project.json', 'composition.abc'] as const;
+const REQUIRED_FILES = ['project.json', 'composition.abc'] as const;
+const SOUND_FILE = 'sound-config.json';
+export const AUTHORITY_FILES = [...REQUIRED_FILES, SOUND_FILE] as const;
 export type AuthorityFile = (typeof AUTHORITY_FILES)[number];
 
 export class GitAdapter {
@@ -40,7 +42,16 @@ export class GitAdapter {
     repositoryPath: string,
     message: string,
   ): Promise<void> {
-    await this.run(repositoryPath, ['add', '--', ...AUTHORITY_FILES]);
+    const sound = await this.run(repositoryPath, [
+      'ls-files',
+      '--cached',
+      '--others',
+      '--',
+      SOUND_FILE,
+    ]);
+    const files =
+      sound.trim() === SOUND_FILE ? AUTHORITY_FILES : REQUIRED_FILES;
+    await this.run(repositoryPath, ['add', '--', ...files]);
     await this.run(repositoryPath, ['commit', '-m', message]);
   }
 
@@ -55,20 +66,58 @@ export class GitAdapter {
   async readMainFile(
     repositoryPath: string,
     relativePath: AuthorityFile,
+    revision = 'main',
   ): Promise<string> {
-    return this.run(repositoryPath, ['show', `main:${relativePath}`]);
+    return this.run(repositoryPath, ['show', `${revision}:${relativePath}`]);
+  }
+
+  async readSoundConfigSource(
+    repositoryPath: string,
+    revision: string,
+  ): Promise<string | undefined> {
+    if (!(await this.hasSoundConfig(repositoryPath, revision)))
+      return undefined;
+    return this.readMainFile(repositoryPath, SOUND_FILE, revision);
+  }
+
+  private async hasSoundConfig(
+    repositoryPath: string,
+    revision: string,
+  ): Promise<boolean> {
+    const entry = await this.run(repositoryPath, [
+      'ls-tree',
+      '--name-only',
+      revision,
+      '--',
+      SOUND_FILE,
+    ]);
+    return entry !== '';
   }
 
   async restoreAuthorityFiles(repositoryPath: string): Promise<void> {
+    const revision = await this.mainRevision(repositoryPath);
+    const hasSound = await this.hasSoundConfig(repositoryPath, revision);
+    const files = hasSound ? AUTHORITY_FILES : REQUIRED_FILES;
     await this.run(repositoryPath, [
       'restore',
       '--source',
-      'main',
+      revision,
       '--staged',
       '--worktree',
       '--',
-      ...AUTHORITY_FILES,
+      ...files,
     ]);
+    if (!hasSound) {
+      // A failed first sound edit can leave a staged or untracked file on legacy main.
+      await this.run(repositoryPath, [
+        'reset',
+        '--quiet',
+        revision,
+        '--',
+        SOUND_FILE,
+      ]);
+      await rm(join(repositoryPath, SOUND_FILE), { force: true });
+    }
   }
 
   async revisionCount(repositoryPath: string): Promise<number> {
