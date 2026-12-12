@@ -198,18 +198,8 @@ export const registerShellIpc = (
     },
   );
   ipcMain.handle(shellIpcChannels.exportPrepare, async () => {
-    const candidate = supervisor as ServiceSupervisor & {
-      prepareCurrentExport?: () => Promise<unknown>;
-    };
-    if (typeof candidate.prepareCurrentExport !== 'function') {
-      return {
-        ok: false,
-        code: 'A5_UNAVAILABLE',
-        userMessage: 'Current export preparation is not ready yet.',
-      };
-    }
     try {
-      const result = await candidate.prepareCurrentExport();
+      const result = await supervisor.prepareCurrentExport();
       return isPreparedCurrentExport(result)
         ? { ok: true, result }
         : {

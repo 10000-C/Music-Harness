@@ -2,13 +2,18 @@ import type {
   MainToServiceMessage,
   ServiceKind,
 } from '../../shared/service-lifecycle.js';
-import type { AgentCommand, AgentProcessCommand } from '@agent-music/contracts';
+import type {
+  AgentCommand,
+  AgentProcessCommand,
+  ExportCommand,
+} from '@agent-music/contracts';
 import type { CoreCandidateStateRequest } from '../../shared/candidate-bridge.js';
 import type { CorePlaybackSnapshotRequest } from '../../shared/playback-bridge.js';
 
 /** Messages accepted by a managed Core or Agent process transport. */
 export type ManagedProcessMessage =
   | MainToServiceMessage
+  | ExportCommand
   | CoreCandidateStateRequest
   | CorePlaybackSnapshotRequest
   | AgentProcessCommand

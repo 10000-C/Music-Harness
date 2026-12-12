@@ -14,7 +14,8 @@ import {
   type CoreCandidateResponse,
   type CoreCandidateStateResponse,
 } from '../../shared/candidate-bridge.js';
-import type { CandidateEvent } from '@agent-music/contracts';
+import { isExportCommand, type CandidateEvent } from '@agent-music/contracts';
+import { ExportIpcHandler, ExportPreparation } from '../export/index.js';
 import {
   isMainToServiceMessage,
   type ServiceKind,
@@ -46,6 +47,7 @@ const coreRuntime = new MusicCoreRuntime({
 const foundation = coreRuntime.project;
 const handler = new ProjectIpcHandler(foundation);
 const playback = coreRuntime.currentPlayback;
+const exportsHandler = new ExportIpcHandler(new ExportPreparation(foundation));
 const candidateTransaction = coreRuntime.candidates;
 const candidatePlayback = coreRuntime.candidatePlayback;
 /**
@@ -235,6 +237,15 @@ const enqueueCandidate = async (
 
 const handle = async (message: unknown): Promise<void> => {
   message = unwrapMessage(message);
+  if (isExportCommand(message)) {
+    const command = message;
+    commandQueue = commandQueue
+      .then(async () => {
+        send(await exportsHandler.handle(command));
+      })
+      .catch(() => undefined);
+    return;
+  }
   if (isCoreCandidateStateRequest(message)) {
     const projectId = foundation.getProjectId();
     const { candidate, task } = candidateTransaction.readState();

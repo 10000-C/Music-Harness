@@ -75,6 +75,7 @@ const supervisor = {
     candidateEventListener = listener;
     return vi.fn();
   }),
+  prepareCurrentExport: vi.fn().mockRejectedValue(new Error('unavailable')),
   readCurrentPlayback: vi.fn(),
   readPlaybackSnapshot: vi.fn(),
   getActiveProjectId: vi.fn(() => null),
@@ -265,11 +266,11 @@ describe('shell Main IPC and dialogs', () => {
     expect(showSaveDialog).not.toHaveBeenCalled();
   });
 
-  it('keeps export preparation unavailable until A5 is connected and validates file writes', async () => {
+  it('reports unavailable export preparation and validates file writes', async () => {
     await expect(invoke(channels.exportPrepare)).resolves.toEqual({
       ok: false,
       code: 'A5_UNAVAILABLE',
-      userMessage: 'Current export preparation is not ready yet.',
+      userMessage: 'Current export preparation is unavailable. Try again.',
     });
     await expect(
       invoke(channels.exportWrite, { type: 'export.writeFile' }),

@@ -36,7 +36,8 @@ import {
 } from '../../shared/playback-bridge.js';
 import type { ProjectEvent } from '@agent-music/contracts';
 import type { CandidateEvent } from '@agent-music/contracts';
-import type { ProjectId } from '@agent-music/contracts';
+import type { ProjectId, PreparedCurrentExport } from '@agent-music/contracts';
+import { isPreparedCurrentExport } from '../../shared/export-bridge.js';
 import {
   isAgentProcessEvent,
   type AgentCommand,
@@ -76,6 +77,7 @@ export interface ServiceSupervisor {
    */
   trackActiveProject(projectId: ProjectId | null): void;
   getActiveProjectId(): ProjectId | null;
+  prepareCurrentExport(): Promise<PreparedCurrentExport>;
   readCurrentPlayback(): Promise<CorePlaybackResponse>;
   readPlaybackSnapshot(
     projectId: CorePlaybackSnapshotRequest['projectId'],
@@ -133,6 +135,15 @@ export const createServiceSupervisor = (
     {
       readonly generation: number;
       readonly resolve: (event: ProjectEvent) => void;
+      readonly reject: (error: Error) => void;
+      readonly timeout: ReturnType<typeof setTimeout>;
+    }
+  >();
+  const pendingExports = new Map<
+    string,
+    {
+      readonly projectId: ProjectId;
+      readonly resolve: (result: PreparedCurrentExport) => void;
       readonly reject: (error: Error) => void;
       readonly timeout: ReturnType<typeof setTimeout>;
     }
@@ -256,6 +267,11 @@ export const createServiceSupervisor = (
         pending.reject(new Error('The Music Core process restarted.'));
         pendingProjects.delete(requestId);
       }
+      for (const pending of pendingExports.values()) {
+        cancel(pending.timeout);
+        pending.reject(new Error('The Music Core process restarted.'));
+      }
+      pendingExports.clear();
       for (const [requestId, pending] of pendingPlayback) {
         if (pending.generation !== generations.core) continue;
         cancel(pending.timeout);
@@ -526,6 +542,36 @@ export const createServiceSupervisor = (
       } else if (message.event.type === 'project.closed') {
         trackedProjectId = null;
       }
+      return;
+    }
+    if (
+      service === 'core' &&
+      typeof message === 'object' &&
+      message !== null &&
+      'type' in message &&
+      (message.type === 'export.prepared' ||
+        message.type === 'export.failed') &&
+      'requestId' in message &&
+      typeof message.requestId === 'string'
+    ) {
+      const pending = pendingExports.get(message.requestId);
+      if (!pending) return;
+      pendingExports.delete(message.requestId);
+      cancel(pending.timeout);
+      if (
+        message.type === 'export.prepared' &&
+        'result' in message &&
+        isPreparedCurrentExport(message.result) &&
+        message.result.projectId === pending.projectId &&
+        trackedProjectId === pending.projectId
+      ) {
+        pending.resolve(message.result);
+      } else
+        pending.reject(
+          new Error(
+            'Music Core could not prepare the active project for export.',
+          ),
+        );
       return;
     }
     if (service === 'core' && isCorePlaybackResponse(message)) {
@@ -835,6 +881,29 @@ export const createServiceSupervisor = (
       });
     },
 
+    prepareCurrentExport() {
+      const process = processes.get('core');
+      const projectId = trackedProjectId;
+      if (states.core !== 'ready' || !process || projectId === null)
+        return Promise.reject(
+          new Error('No active project is ready for export.'),
+        );
+      const requestId = `export-${String(++requestSequence)}`;
+      return new Promise<PreparedCurrentExport>((resolve, reject) => {
+        const timeout = schedule(() => {
+          pendingExports.delete(requestId);
+          reject(new Error('Music Core export preparation timed out.'));
+        }, 15_000);
+        pendingExports.set(requestId, { projectId, resolve, reject, timeout });
+        try {
+          process.send({ type: 'export.prepareCurrent', requestId });
+        } catch {
+          cancel(timeout);
+          pendingExports.delete(requestId);
+          reject(new Error('Music Core could not receive the export request.'));
+        }
+      });
+    },
     readCurrentPlayback() {
       if (states.core !== 'ready') {
         return Promise.reject(new Error('Music Core is not ready.'));
