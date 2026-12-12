@@ -1969,6 +1969,7 @@ const LiveProjectWorkspace = () => {
         )}
       </main>
       <LiveAgentPanel
+        savingSound={review.saving}
         state={agentState}
         prompt={agentPrompt}
         projectOpen={project !== null && project.state === 'ready'}

@@ -31,6 +31,7 @@ interface LiveAgentPanelProps {
   readonly state: LiveAgentState | null;
   readonly prompt: string;
   readonly projectOpen: boolean;
+  readonly savingSound?: boolean;
   readonly onPromptChange: (value: string) => void;
   readonly onSendMessage: () => void;
   readonly onCancel: () => void;
@@ -42,6 +43,7 @@ export const LiveAgentPanel = ({
   state,
   prompt,
   projectOpen,
+  savingSound = false,
   onPromptChange,
   onSendMessage,
   onCancel,
@@ -259,6 +261,7 @@ export const LiveAgentPanel = ({
               event.key === 'Enter' &&
               (event.metaKey || event.ctrlKey) &&
               projectOpen &&
+              !savingSound &&
               !isExecuting
             ) {
               event.preventDefault();
@@ -279,7 +282,12 @@ export const LiveAgentPanel = ({
           <button
             type="button"
             aria-label="Send musical request"
-            disabled={!projectOpen || prompt.trim().length === 0}
+            disabled={!projectOpen || savingSound || prompt.trim().length === 0}
+            title={
+              savingSound
+                ? 'Waiting for sound changes to finish saving'
+                : undefined
+            }
             onClick={onSendMessage}
           >
             <PaperPlaneTiltIcon size={16} weight="fill" />
