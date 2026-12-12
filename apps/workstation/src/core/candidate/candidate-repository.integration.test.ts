@@ -199,6 +199,26 @@ describe('CandidateGitRepository', gitSuite, () => {
     expect(await git(workspace.worktreePath, 'status', '--porcelain')).toBe('');
   });
 
+  it('rejects a moved Candidate HEAD instead of accepting an older sound than the one reviewed', async () => {
+    const workspace = await createSoundWorkspace('current');
+    const first = await repository.createCheckpoint(workspace, 'arrangement');
+    await repository.writeSoundConfig(workspace, nylon);
+    const reviewed = await repository.createCheckpoint(workspace, 'sound');
+    await git(workspace.worktreePath, 'reset', '--soft', first);
+    await expect(
+      repository.commitCompositionToCurrent(
+        projectPath,
+        workspace,
+        'Accept',
+        undefined,
+        reviewed,
+      ),
+    ).rejects.toThrow();
+    expect(await git(projectPath, 'rev-parse', 'main')).toBe(
+      workspace.baseRevision,
+    );
+  }, 30000);
+
   it('distinguishes a legacy base from a sound checkpoint and restores either version', async () => {
     const workspace = await createSoundWorkspace('legacy');
     const original = await repository.readCheckpoint(

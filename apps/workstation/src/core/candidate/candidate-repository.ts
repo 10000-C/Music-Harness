@@ -77,6 +77,7 @@ export interface CandidateRepository {
     workspace: CandidateWorkspace,
     message: string,
     signal?: AbortSignal,
+    reviewedRevision?: string,
   ): Promise<string>;
   remove(workspace: CandidateWorkspace): Promise<void>;
   listCandidateResourceIds(
@@ -353,6 +354,7 @@ export class CandidateGitRepository implements CandidateRepository {
     workspace: CandidateWorkspace,
     message: string,
     signal?: AbortSignal,
+    reviewedRevision?: string,
   ): Promise<string> {
     try {
       assertNotAborted(signal);
@@ -388,6 +390,11 @@ export class CandidateGitRepository implements CandidateRepository {
         this.authorityBlobs(projectPath, originalMainRevision),
         this.readAuthority(workspace),
       ]);
+      if (
+        reviewedRevision !== undefined &&
+        checkpoint.trim() !== reviewedRevision
+      )
+        throw new CandidateRepositoryError('commitCompositionToCurrent');
       // Ready candidates use one immutable checkpoint for both files. Direct
       // repository callers can still accept before the first checkpoint.
       const source =

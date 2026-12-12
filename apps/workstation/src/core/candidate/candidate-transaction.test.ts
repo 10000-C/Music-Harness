@@ -1,5 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
   PROJECT_PPQ,
   TRACK_IDS,
   type CandidateId,
@@ -282,6 +284,36 @@ describe('CandidateTransaction lifecycle', () => {
         envelope: envelopeFor(expanded),
       }),
     ).resolves.toMatchObject({ volume: 80 });
+  });
+
+  it('does not authorize a hidden preset change when only volume was requested', async () => {
+    const { transaction, repository } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+      soundOnly: true,
+    });
+    const envelope = envelopeFor(task);
+    const changed = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.guitar', {
+      presetId: 'jazz-guitar',
+    });
+    const workspaceWith = (volume: number) => ({
+      projectManifestSource: '{}',
+      compositionSource: initialSource,
+      soundConfig: patchTrackSound(changed, 'track.guitar', { volume }),
+    });
+    repository.readAuthority
+      .mockResolvedValueOnce(workspaceWith(100))
+      .mockResolvedValueOnce(workspaceWith(80));
+    await transaction.updateTrackSound({
+      envelope,
+      trackId: 'track.guitar',
+      patch: { volume: 80 },
+    });
+    await expect(transaction.finishTask(envelope)).rejects.toMatchObject({
+      code: 'UNEXPECTED_CANDIDATE_CHANGE',
+    });
+    expect(repository.createCheckpoint).not.toHaveBeenCalled();
   });
 
   it('creates the first formal Task on a Candidate frozen to clean Current', async () => {
@@ -1494,6 +1526,7 @@ describe('CandidateTransaction acceptCandidate', () => {
       workspace,
       expect.stringContaining(candidateId),
       expect.anything(),
+      'P1',
     );
     expect(cleanup.authorizeAndAttempt).toHaveBeenCalledWith(
       '/project',

@@ -169,7 +169,7 @@ interface PendingScopeExtension {
 interface ActiveTask {
   readonly soundOnly: boolean;
   readonly manual: boolean;
-  readonly soundWrites: Map<TrackId, TrackSound>;
+  readonly soundWrites: Map<TrackId, TrackSoundPatch>;
   readonly taskId: TaskId;
   readonly projectId: ProjectId;
   readonly candidateId: CandidateId;
@@ -598,7 +598,10 @@ export class CandidateTransaction
           next,
         );
         this.assertTaskStillAuthorized(candidate, task, envelope);
-        task.soundWrites.set(trackId, next.tracks[trackId]);
+        task.soundWrites.set(trackId, {
+          ...task.soundWrites.get(trackId),
+          ...patch,
+        });
       }
       return next.tracks[trackId];
     });
@@ -783,10 +786,10 @@ export class CandidateTransaction
             !!baseline.soundConfig !== !!authority.soundConfig) ||
           TRACK_IDS.some(
             (id) =>
-              !sameTrackSound(
-                actual.tracks[id],
-                soundWrites.get(id) ?? original.tracks[id],
-              ),
+              !sameTrackSound(actual.tracks[id], {
+                ...original.tracks[id],
+                ...soundWrites.get(id),
+              }),
           )
         ) {
           throw new CandidateError(
@@ -942,6 +945,7 @@ export class CandidateTransaction
             candidate.workspace,
             `Accept Candidate ${candidate.candidateId}`,
             acceptLease?.abortController.signal,
+            candidate.latestCheckpoint,
           );
         });
 
