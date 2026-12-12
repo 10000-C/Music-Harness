@@ -1,23 +1,7 @@
-export interface AgentModelConfig {
-  readonly id: string;
-  readonly endpoint: string;
-  readonly apiKey: string;
-  readonly model: string;
-  readonly parameters?: Readonly<Record<string, unknown>>;
-}
-
-export interface AgentSettings {
-  readonly formatVersion: 1;
-  readonly activeModelConfigId: string;
-  readonly modelConfigs: readonly AgentModelConfig[];
-  readonly agent: {
-    readonly maxRepairAttempts: number;
-  };
-}
+import { z } from 'zod';
 
 export type AgentSettingsErrorCode =
   'SETTINGS_NOT_FOUND' | 'SETTINGS_INVALID' | 'SETTINGS_IO_FAILED';
-
 export class AgentSettingsError extends Error {
   public constructor(
     public readonly code: AgentSettingsErrorCode,
@@ -28,77 +12,87 @@ export class AgentSettingsError extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const name = z.string().trim().min(1);
+const endpoint = name.refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (
+    (url.protocol === 'http:' || url.protocol === 'https:') &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash
+  );
+});
+const apiConfig = z.object({
+  id: name,
+  endpoint,
+  apiKey: name,
+  model: name,
+  parameters: z.record(z.string(), z.unknown()).optional(),
+});
+const localConfig = z
+  .object({
+    engine: z.enum(['ollama', 'lmstudio']),
+    endpoint: endpoint.refine(
+      (value) =>
+        URL.canParse(value) &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(new URL(value).hostname),
+    ),
+    model: name,
+  })
+  .strict();
 
-const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim().length > 0;
-
-const isHttpEndpoint = (value: unknown): value is string => {
-  if (typeof value !== 'string') {
-    return false;
-  }
-
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
-};
-
-const isModelConfig = (value: unknown): value is AgentModelConfig =>
-  isRecord(value) &&
-  isNonEmptyString(value.id) &&
-  isHttpEndpoint(value.endpoint) &&
-  isNonEmptyString(value.apiKey) &&
-  isNonEmptyString(value.model) &&
-  (value.parameters === undefined || isRecord(value.parameters));
-
-export const parseAgentSettings = (value: unknown): AgentSettings => {
-  if (
-    !isRecord(value) ||
-    value.formatVersion !== 1 ||
-    !isNonEmptyString(value.activeModelConfigId) ||
-    !Array.isArray(value.modelConfigs) ||
-    value.modelConfigs.length === 0 ||
-    !value.modelConfigs.every(isModelConfig) ||
-    !isRecord(value.agent) ||
-    typeof value.agent.maxRepairAttempts !== 'number' ||
-    !Number.isInteger(value.agent.maxRepairAttempts) ||
-    value.agent.maxRepairAttempts < 0
-  ) {
-    throw new AgentSettingsError(
-      'SETTINGS_INVALID',
-      'Agent settings are invalid',
+// V1 without provider is the original API-only format. Keep inactive profiles when switching.
+const settingsSchema = z
+  .object({
+    formatVersion: z.literal(1),
+    provider: z.enum(['codex', 'custom', 'local']).optional(),
+    activeModelConfigId: name.nullable(),
+    modelConfigs: z.array(apiConfig),
+    local: localConfig.optional(),
+    agent: z.object({ maxRepairAttempts: z.number().int().nonnegative() }),
+  })
+  .refine((settings) => {
+    const ids = new Set(settings.modelConfigs.map((config) => config.id));
+    return (
+      ids.size === settings.modelConfigs.length &&
+      (settings.activeModelConfigId === null
+        ? ids.size === 0 &&
+          (settings.provider === 'codex' || settings.provider === 'local')
+        : ids.has(settings.activeModelConfigId)) &&
+      (settings.provider !== 'local' || settings.local !== undefined)
     );
-  }
+  });
+const legacy = z
+  .object({
+    provider: z.enum(['openai', 'custom']),
+    baseUrl: endpoint,
+    apiKey: name,
+    model: name,
+  })
+  .strict();
+export type AgentSettings = z.infer<typeof settingsSchema>;
+export type AgentModelConfig = z.infer<typeof apiConfig>;
+export type ActiveModel =
+  AgentModelConfig | z.infer<typeof localConfig> | undefined;
 
-  const ids = value.modelConfigs.map((config) => config.id);
-  if (new Set(ids).size !== ids.length) {
-    throw new AgentSettingsError(
-      'SETTINGS_INVALID',
-      'Agent settings contain duplicate model configuration IDs',
-    );
+export function parseAgentSettings(value: unknown): AgentSettings {
+  const parsed = settingsSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const old = legacy.safeParse(value);
+  if (old.success) {
+    const { baseUrl, apiKey, model } = old.data;
+    return {
+      formatVersion: 1,
+      provider: 'custom',
+      activeModelConfigId: 'default',
+      modelConfigs: [{ id: 'default', endpoint: baseUrl, apiKey, model }],
+      agent: { maxRepairAttempts: 2 },
+    };
   }
-
-  if (
-    !value.modelConfigs.some(
-      (config) => config.id === value.activeModelConfigId,
-    )
-  ) {
-    throw new AgentSettingsError(
-      'SETTINGS_INVALID',
-      'Active model configuration does not exist',
-    );
-  }
-
-  return {
-    formatVersion: 1,
-    activeModelConfigId: value.activeModelConfigId,
-    modelConfigs: value.modelConfigs,
-    agent: {
-      maxRepairAttempts: value.agent.maxRepairAttempts,
-    },
-  };
-};
+  throw new AgentSettingsError(
+    'SETTINGS_INVALID',
+    'Agent settings are invalid',
+  );
+}

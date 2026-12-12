@@ -102,7 +102,7 @@ type AgentWorkflowErrorCode =
   | 'TASK_BOOTSTRAP_INVALID'
   | 'REPAIR_LIMIT_EXCEEDED';
 
-class AgentWorkflowError extends Error {
+export class AgentWorkflowError extends Error {
   public constructor(
     public readonly code: AgentWorkflowErrorCode,
     message: string,

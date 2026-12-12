@@ -54,7 +54,8 @@ export type {
   StrandsAgentRuntime,
   StrandsAgentRuntimeOptions,
 } from './runtime/index.js';
-export { AgentSettingsStore } from './settings/index.js';
+export { codexBinary, codexEnvironment } from './runtime/codex-cli.js';
+export { AgentSettingsStore, AgentSettingsError } from './settings/index.js';
 export type { TaskRollbackPort } from './workflow/index.js';
 export type {
   AgentModelConfig,
