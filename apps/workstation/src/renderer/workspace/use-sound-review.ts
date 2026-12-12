@@ -7,6 +7,9 @@ import {
 } from 'react';
 import {
   DEFAULT_SOUND_CONFIG,
+  EFFECTS,
+  sameEffects,
+  type EffectChain,
   TRACK_IDS,
   getSoundPreset,
   patchTrackSound,
@@ -97,11 +100,28 @@ export function changedSounds(
       ...(a.volume === b.volume ? {} : { volume: b.volume }),
       ...(a.brightness === b.brightness ? {} : { brightness: b.brightness }),
       ...(a.pan === b.pan ? {} : { pan: b.pan }),
+      ...(sameEffects(a.effects, b.effects)
+        ? {}
+        : { effects: b.effects ?? [] }),
     };
     return [{ trackId, patch }];
   });
 }
 
+function describeEffects(effects: EffectChain = []) {
+  return (
+    effects
+      .map((e) => {
+        const spec = EFFECTS[e.id];
+        const values = spec.controls
+          .filter((c) => c.initial !== (e.params?.[c.key] ?? c.initial))
+          .map((c) => `${c.label} ${String(e.params?.[c.key])}`);
+        if (e.bypass) values.unshift('off');
+        return spec.label + (values.length ? ` (${values.join(', ')})` : '');
+      })
+      .join(' › ') || 'Clean'
+  );
+}
 function describeChanges(before: SoundConfig, after: SoundConfig): string[] {
   return changedSounds(before, after).map(({ trackId, patch }) => {
     const from = before.tracks[trackId];
@@ -109,6 +129,10 @@ function describeChanges(before: SoundConfig, after: SoundConfig): string[] {
     if (patch.presetId)
       fields.push(
         `${getSoundPreset(from.presetId).label} → ${getSoundPreset(patch.presetId).label}`,
+      );
+    if (patch.effects)
+      fields.push(
+        `${describeEffects(from.effects)} → ${describeEffects(patch.effects)}`,
       );
     for (const field of ['volume', 'brightness', 'pan'] as const)
       if (patch[field] !== undefined)

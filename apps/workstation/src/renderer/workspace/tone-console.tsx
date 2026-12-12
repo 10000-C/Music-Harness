@@ -1,3 +1,4 @@
+import { EffectRack } from './effect-rack.js';
 import {
   DEFAULT_SOUND_CONFIG,
   getSoundPreset,
@@ -82,6 +83,7 @@ function TrackInspector({
   onResetDraft,
   onSave,
 }: ToneConsoleProps) {
+  const [showEffects, setShowEffects] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const track = trackPresentation[trackId];
 
@@ -113,6 +115,54 @@ function TrackInspector({
   const defaults = DEFAULT_SOUND_CONFIG.tracks[trackId];
   const pan = sound.pan === 64 ? 'Center' : sound.pan < 64 ? 'Left' : 'Right';
 
+  const actions = (
+    <>
+      <div className="tone-console__row">
+        <button
+          type="button"
+          disabled={locked || !onAudition}
+          onClick={() => onAudition?.()}
+          title="Play example notes"
+        >
+          <PlayIcon weight="fill" /> Preview
+        </button>
+        <button
+          type="button"
+          disabled={
+            locked ||
+            !onChange ||
+            (showEffects
+              ? !sound.effects?.length
+              : sameTrackSound({ ...sound, effects: [] }, defaults))
+          }
+          onClick={() => onChange?.(showEffects ? { effects: [] } : defaults)}
+        >
+          {showEffects ? 'Clear chain' : 'Reset to defaults'}
+        </button>
+      </div>
+      <div className="tone-console__row">
+        <button
+          type="button"
+          disabled={saving || (disabled && !stale) || !dirty || !onResetDraft}
+          onClick={() => onResetDraft?.()}
+        >
+          Undo draft
+        </button>
+        <button
+          className="tone-console__save"
+          type="button"
+          disabled={locked || !dirty || !onSave}
+          onClick={() => onSave?.()}
+        >
+          {saving
+            ? 'Saving…'
+            : editingCandidate
+              ? 'Update candidate'
+              : 'Save as candidate'}
+        </button>
+      </div>
+    </>
+  );
   return (
     <section className="tone-console" aria-labelledby="tone-console-title">
       <header className="tone-console__header">
@@ -150,6 +200,19 @@ function TrackInspector({
           </button>
           <button
             type="button"
+            className="fx-toggle"
+            aria-label="Track effects"
+            aria-pressed={showEffects}
+            onClick={() => {
+              setShowEffects(!showEffects);
+            }}
+          >
+            {showEffects
+              ? 'Instrument'
+              : `Effects${sound.effects?.length ? ` · ${String(sound.effects.length)}` : ''}`}
+          </button>
+          <button
+            type="button"
             className="tone-console__close-btn"
             onClick={() => {
               setCollapsed(true);
@@ -161,89 +224,62 @@ function TrackInspector({
           </button>
         </div>
       </header>
-      <PresetChooser
-        trackId={trackId}
-        presetId={sound.presetId}
-        disabled={locked || !onChange}
-        onSelect={(presetId) => onChange?.({ presetId })}
-      >
-        <div className="tone-console__row">
-          <button
-            type="button"
-            disabled={locked || !onAudition}
-            onClick={() => onAudition?.()}
-            title="Play example notes"
-          >
-            <PlayIcon weight="fill" /> Preview
-          </button>
-          <button
-            type="button"
-            disabled={locked || !onChange || sameTrackSound(sound, defaults)}
-            onClick={() => onChange?.(defaults)}
-          >
-            Reset to defaults
-          </button>
-        </div>
-        <div className="tone-console__row">
-          <button
-            type="button"
-            disabled={saving || (disabled && !stale) || !dirty || !onResetDraft}
-            onClick={() => onResetDraft?.()}
-          >
-            Undo draft
-          </button>
-          <button
-            className="tone-console__save"
-            type="button"
-            disabled={locked || !dirty || !onSave}
-            onClick={() => onSave?.()}
-          >
-            {saving
-              ? 'Saving…'
-              : editingCandidate
-                ? 'Update candidate'
-                : 'Save as candidate'}
-          </button>
-        </div>
-        <div className="tone-console__mix">
-          {controls.map(([field, label]) => {
-            const value = sound[field];
-            const reset = field === 'pan' ? 'Center pan' : `Reset ${field}`;
-            return (
-              <div key={field} className="tone-console__control">
-                <label htmlFor={`tone-${field}`}>{label}</label>
-                <input
-                  id={`tone-${field}`}
-                  type="range"
-                  min={0}
-                  max={127}
-                  value={value}
-                  aria-valuetext={
-                    field === 'pan' ? `${pan} ${String(value)}` : undefined
-                  }
-                  disabled={locked || !onChange}
-                  onChange={(event) =>
-                    onChange?.({ [field]: event.currentTarget.valueAsNumber })
-                  }
-                />
-                <output htmlFor={`tone-${field}`}>
-                  {field === 'pan' && `${pan} `}
-                  {value}
-                </output>
-                <button
-                  type="button"
-                  aria-label={reset}
-                  title={`${reset} (${String(defaults[field])})`}
-                  disabled={locked || !onChange || value === defaults[field]}
-                  onClick={() => onChange?.({ [field]: defaults[field] })}
-                >
-                  <ArrowCounterClockwiseIcon weight="bold" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </PresetChooser>
+      {showEffects ? (
+        <EffectRack
+          effects={sound.effects ?? []}
+          disabled={locked || !onChange}
+          onChange={(effects) => onChange?.({ effects })}
+        >
+          {actions}
+        </EffectRack>
+      ) : (
+        <PresetChooser
+          trackId={trackId}
+          presetId={sound.presetId}
+          disabled={locked || !onChange}
+          onSelect={(presetId) => onChange?.({ presetId })}
+        >
+          {actions}
+          <div className="tone-console__mix">
+            {controls.map(([field, label]) => {
+              const value = sound[field];
+              const reset = field === 'pan' ? 'Center pan' : `Reset ${field}`;
+              return (
+                <div key={field} className="tone-console__control">
+                  <label htmlFor={`tone-${field}`}>{label}</label>
+                  <input
+                    id={`tone-${field}`}
+                    type="range"
+                    min={0}
+                    max={127}
+                    value={value}
+                    aria-valuetext={
+                      field === 'pan' ? `${pan} ${String(value)}` : undefined
+                    }
+                    disabled={locked || !onChange}
+                    onChange={(event) =>
+                      onChange?.({ [field]: event.currentTarget.valueAsNumber })
+                    }
+                  />
+                  <output htmlFor={`tone-${field}`}>
+                    {field === 'pan' && `${pan} `}
+                    {value}
+                  </output>
+                  <button
+                    type="button"
+                    aria-label={reset}
+                    title={`${reset} (${String(defaults[field])})`}
+                    disabled={locked || !onChange || value === defaults[field]}
+                    onClick={() => onChange?.({ [field]: defaults[field] })}
+                  >
+                    <ArrowCounterClockwiseIcon weight="bold" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </PresetChooser>
+      )}
     </section>
   );
 }

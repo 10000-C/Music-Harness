@@ -91,6 +91,15 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     expect(before.soundConfig?.tracks['track.drums'].presetId).toBe(
       'standard-kit',
     );
+    await button('Track effects').click();
+    await page
+      .getByLabel('Add effect', { exact: true })
+      .selectOption('delay@1');
+    await page.getByRole('slider', { name: 'Time', exact: true }).press('End');
+    await page
+      .getByRole('slider', { name: 'Feedback', exact: true })
+      .press('End');
+    await button('Track effects').click();
     await button('Save as candidate').click();
     await page.getByText('Candidate · Preview', { exact: true }).waitFor();
     await button('Apply to Current').click();
@@ -101,20 +110,28 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     const after = await driver.current();
     expect(after.soundConfig?.tracks['track.drums']).toMatchObject({
       presetId: 'room-kit',
+      effects: [{ id: 'delay@1', params: { time: 1000, feedback: 75 } }],
       volume,
     });
     expect(after.midiDocument.tracks).toEqual(before.midiDocument.tracks);
     expect(after.midiDocument.fileBytes).not.toEqual(
       before.midiDocument.fileBytes,
     );
-    await button('Close project').click();
+    await button('Project actions').click();
+    await page.getByRole('menuitem', { name: 'Close Project' }).click();
     await button('Open Project').click();
     await button('Show Drums sound').click();
     await page
       .getByRole('button', { name: 'Choose preset: Room Kit', disabled: false })
       .waitFor();
     expect(Number(await slider.inputValue())).toBe(volume);
-    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await button('Track effects').click();
+    expect(
+      await page
+        .getByRole('slider', { name: 'Feedback', exact: true })
+        .inputValue(),
+    ).toBe('75');
+    await button('Export Current').click();
     for (const title of ['Standard MIDI', 'Full mix WAV']) {
       const format = page
         .locator('.export-current__format')
@@ -133,6 +150,10 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     expect(bytes.readUInt32LE(24)).toBe(44100);
     expect(bytes.readUInt32LE(40)).toBeGreaterThanOrEqual(44100 * 4 * 2);
     expect(bytes.subarray(44).some((sample) => sample !== 0)).toBe(true);
+    // The old export path cannot contain audio more than two seconds past the score.
+    expect(
+      bytes.subarray(44 + 5 * 44100 * 4).some((sample) => sample !== 0),
+    ).toBe(true);
   } finally {
     await provider.stop();
     await driver.close();

@@ -55,6 +55,24 @@ it('previews an empty track, stages and compares sound-only edits and continues 
     },
     {
       kind: 'tool',
+      name: 'listEffectOptions',
+      args: {},
+      envelopeFromLastTask: false,
+    },
+    {
+      kind: 'tool',
+      name: 'setTrackEffects',
+      args: {
+        trackId,
+        effects: [
+          { id: 'chorus@1', params: { depth: 6 } },
+          { id: 'reverb@1', params: { mix: 18 } },
+        ],
+      },
+      envelopeFromLastTask: true,
+    },
+    {
+      kind: 'tool',
       name: 'finishTask',
       args: {},
       envelopeFromLastTask: 'flat',
@@ -137,6 +155,26 @@ it('previews an empty track, stages and compares sound-only edits and continues 
     await button('Undo draft').click();
     expect(await slider('Volume').inputValue()).toBe('100');
     await button('Choose preset: Clean Guitar').waitFor();
+    await button('Track effects').click();
+    const add = page.getByLabel('Add effect', { exact: true });
+    await add.selectOption('reverb@1');
+    await slider('Mix').press('ArrowRight');
+    await add.selectOption('filter@1');
+    await button('Move effect earlier').click();
+    await button('Bypass').click();
+    expect(await button('Bypass').getAttribute('aria-pressed')).toBe('true');
+    await button('Remove').click();
+    expect(await slider('Mix').inputValue()).toBe('26');
+    await button('Save preset').click();
+    await page.getByLabel('Preset name', { exact: true }).fill('My room');
+    await button('Save').click();
+    await button('Clear chain').click();
+    await page
+      .getByLabel('Effect preset', { exact: true })
+      .selectOption({ label: 'My room' });
+    expect(await slider('Mix').inputValue()).toBe('26');
+    await button('Undo draft').click();
+    await button('Track effects').click();
     await slider('Pan').press('ArrowRight');
     await button('Save as candidate').click();
     await page.getByText('Candidate · Preview', { exact: true }).waitFor();
@@ -157,7 +195,9 @@ it('previews an empty track, stages and compares sound-only edits and continues 
       .waitFor();
     await page
       .getByRole('textbox', { name: 'Message Music Harness' })
-      .fill('Switch just the guitar to nylon and lower volume by 20%.');
+      .fill(
+        'Switch the guitar to nylon, lower volume by 20% and add chorus and a little reverb.',
+      );
     await button('Send musical request').click();
     await page.getByText('Guitar sound ready.', { exact: true }).waitFor();
     await page
@@ -168,7 +208,11 @@ it('previews an empty track, stages and compares sound-only edits and continues 
     expect(await slider('Volume').inputValue()).toBe('80');
     expect(await slider('Brightness').inputValue()).toBe('42');
     expect(await slider('Pan').inputValue()).toBe('66');
+    await button('Track effects').click();
+    await button('2 Reverb').click();
+    expect(await slider('Mix').inputValue()).toBe('18');
     await capture('review');
+    await button('Track effects').click();
     await button('Apply to Current').click();
     await page
       .getByRole('group', { name: 'Candidate audition' })
@@ -188,6 +232,10 @@ it('previews an empty track, stages and compares sound-only edits and continues 
       volume: 80,
       brightness: 42,
       pan: 66,
+      effects: [
+        { id: 'chorus@1', params: { depth: 6 } },
+        { id: 'reverb@1', params: { mix: 18 } },
+      ],
     });
     expect(await readFile(join(project, 'composition.abc'), 'utf8')).toBe(
       original,
