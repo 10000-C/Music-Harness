@@ -12,7 +12,7 @@ import {
 
 (globalThis as unknown as { React: typeof React }).React = React;
 
-const melodicClip: RendererTimelineClip = {
+const sampleClip: RendererTimelineClip = {
   startTick: 0 as Tick,
   endTick: 3840 as Tick,
   label: 'Lead motif',
@@ -29,29 +29,11 @@ const melodicClip: RendererTimelineClip = {
   ],
 };
 
-const drumClip: RendererTimelineClip = {
-  startTick: 0 as Tick,
-  endTick: 3840 as Tick,
-  label: 'Groove',
-  density: 0.8,
-  noteMarkers: [
-    { startTick: 0 as Tick, endTick: 240 as Tick, pitch: 36, velocity: 110 },
-    { startTick: 960 as Tick, endTick: 1200 as Tick, pitch: 40, velocity: 95 },
-    {
-      startTick: 1440 as Tick,
-      endTick: 1680 as Tick,
-      pitch: 46,
-      velocity: 70,
-    },
-  ],
-};
-
-describe('ClipMusicPreview projection and rendering', () => {
-  it('projects melodic MIDI notes with higher pitches placed higher in the SVG', () => {
-    const projected = projectClipMusic(melodicClip, 'track.guitar');
-    expect(projected.mode).toBe('melodic');
+describe('ClipMusicPreview MIDI pitch projection and rendering', () => {
+  it('projects MIDI notes with higher pitches placed higher in the SVG', () => {
+    const projected = projectClipMusic(sampleClip);
+    expect(projected.mode).toBe('midi');
     expect(projected.notes).toHaveLength(3);
-    expect(projected.waveformPath).toContain('M ');
 
     const [low, mid, high] = projected.notes;
     expect(low).toBeDefined();
@@ -65,15 +47,36 @@ describe('ClipMusicPreview projection and rendering', () => {
     }
   });
 
-  it('projects drum clips into rhythmic low, mid, and high transient hits', () => {
-    const projected = projectClipMusic(drumClip, 'track.drums');
-    expect(projected.mode).toBe('drums');
-    expect(projected.drumHits).toHaveLength(3);
-    expect(projected.drumHits.map((h) => h.band)).toEqual([
-      'low',
-      'mid',
-      'high',
-    ]);
+  it('projects drum clips as MIDI pitch notes as well without waveform envelopes', () => {
+    const drumClip: RendererTimelineClip = {
+      startTick: 0 as Tick,
+      endTick: 3840 as Tick,
+      label: 'Groove',
+      density: 0.8,
+      noteMarkers: [
+        {
+          startTick: 0 as Tick,
+          endTick: 240 as Tick,
+          pitch: 36,
+          velocity: 110,
+        },
+        {
+          startTick: 960 as Tick,
+          endTick: 1200 as Tick,
+          pitch: 42,
+          velocity: 80,
+        },
+      ],
+    };
+    const projected = projectClipMusic(drumClip);
+    expect(projected.mode).toBe('midi');
+    expect(projected.notes).toHaveLength(2);
+    const [kick, hat] = projected.notes;
+    expect(kick).toBeDefined();
+    expect(hat).toBeDefined();
+    if (kick && hat) {
+      expect(hat.y).toBeLessThan(kick.y);
+    }
   });
 
   it('handles clips without note markers gracefully', () => {
@@ -84,37 +87,25 @@ describe('ClipMusicPreview projection and rendering', () => {
       density: 0,
       noteMarkers: [],
     };
-    const projected = projectClipMusic(emptyClip, 'track.keys');
+    const projected = projectClipMusic(emptyClip);
     expect(projected.mode).toBe('empty');
     const html = renderToStaticMarkup(
       createElement(ClipMusicPreview, {
         clip: emptyClip,
-        trackId: 'track.keys',
       }),
     );
     expect(html).toContain('clip-music-preview--empty');
   });
 
-  it('renders SVG note rectangles for melodic clips and transient lines for drums', () => {
-    const melodicHtml = renderToStaticMarkup(
+  it('renders pure MIDI pitch rectangles with no waveform path', () => {
+    const html = renderToStaticMarkup(
       createElement(ClipMusicPreview, {
-        clip: melodicClip,
-        trackId: 'track.keys',
+        clip: sampleClip,
       }),
     );
-    expect(melodicHtml).toContain('data-preview-mode="melodic"');
-    expect(melodicHtml).toContain('clip-music-preview__note');
-    expect(melodicHtml).toContain('clip-music-preview__envelope');
-
-    const drumHtml = renderToStaticMarkup(
-      createElement(ClipMusicPreview, {
-        clip: drumClip,
-        trackId: 'track.drums',
-      }),
-    );
-    expect(drumHtml).toContain('data-preview-mode="drums"');
-    expect(drumHtml).toContain('clip-music-preview__hit--low');
-    expect(drumHtml).toContain('clip-music-preview__hit--mid');
-    expect(drumHtml).toContain('clip-music-preview__hit--high');
+    expect(html).toContain('data-preview-mode="midi"');
+    expect(html).toContain('clip-music-preview__note');
+    expect(html).not.toContain('clip-music-preview__envelope');
+    expect(html).not.toContain('<path');
   });
 });

@@ -177,23 +177,21 @@ async function runAudit() {
       JSON.stringify(playheadAlignment),
     );
 
-    // 3b. Check musical clip MIDI/waveform previews render visibly inside clips
+    // 3b. Check pure MIDI pitch note previews render visibly inside clips (no waveform)
     const clipPreviewCheck = await win.webContents.executeJavaScript(`
       (() => {
         const svgs = [...document.querySelectorAll('.clip-music-preview__svg')];
-        const drumLines = document.querySelectorAll('.clip-music-preview__hit').length;
-        const melodicRects = document.querySelectorAll('.clip-music-preview__note').length;
-        const envelopes = document.querySelectorAll('.clip-music-preview__envelope').length;
+        const noteRects = document.querySelectorAll('.clip-music-preview__note').length;
+        const waveformPaths = document.querySelectorAll('.clip-music-preview__svg path').length;
         const sized = svgs.every((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 20 && r.height > 20;
         });
         return {
-          ok: svgs.length >= 6 && drumLines > 0 && melodicRects > 0 && envelopes >= 6 && sized,
+          ok: svgs.length >= 6 && noteRects > 50 && waveformPaths === 0 && sized,
           svgCount: svgs.length,
-          drumLines,
-          melodicRects,
-          envelopes,
+          noteRects,
+          waveformPaths,
           sized,
         };
       })()

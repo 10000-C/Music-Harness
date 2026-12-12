@@ -435,7 +435,7 @@ export const ArrangementMap = ({
                           </span>
                         )}
                       </span>
-                      <ClipMusicPreview clip={clip} trackId={track.trackId} />
+                      <ClipMusicPreview clip={clip} />
                     </span>
                   );
                 })}

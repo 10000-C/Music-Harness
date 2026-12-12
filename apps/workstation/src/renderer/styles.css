@@ -2150,30 +2150,8 @@ select {
   height: 100%;
 }
 
-.clip-music-preview__envelope {
-  fill: color-mix(in srgb, var(--track-color) 26%, transparent);
-}
-
 .clip-music-preview__note {
   fill: color-mix(in srgb, var(--track-color) 76%, #ffffff);
-}
-
-.clip-music-preview__hit {
-  stroke: color-mix(in srgb, var(--track-color) 78%, #ffffff);
-  stroke-linecap: round;
-}
-
-.clip-music-preview__hit--low {
-  stroke-width: 2.6px;
-}
-
-.clip-music-preview__hit--mid {
-  stroke-width: 2px;
-}
-
-.clip-music-preview__hit--high {
-  stroke-width: 1.35px;
-  stroke: color-mix(in srgb, var(--track-color) 55%, #ffffff);
 }
 
 .arrangement-map__clip[data-candidate='true'] {
