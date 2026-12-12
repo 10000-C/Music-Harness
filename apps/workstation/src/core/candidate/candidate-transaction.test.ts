@@ -1,5 +1,7 @@
 import {
   PROJECT_FORMAT_VERSION,
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
   PROJECT_PPQ,
   TRACK_IDS,
   type CandidateId,
@@ -83,6 +85,13 @@ const createHarness = (options?: { readonly cleanupFails?: boolean }) => {
       }),
     ),
     writeComposition: vi.fn(() => Promise.resolve()),
+    writeSoundConfig: vi.fn(() => Promise.resolve()),
+    readCheckpoint: vi.fn(() =>
+      Promise.resolve({
+        projectManifestSource: '{}',
+        compositionSource: initialSource,
+      }),
+    ),
     inspectChanges: vi.fn(() =>
       Promise.resolve({
         compositionChanged: false,
@@ -165,6 +174,148 @@ const deferred = <T>() => {
 };
 
 describe('CandidateTransaction lifecycle', () => {
+  it('blocks concurrent starts before project reads and checks the expected audition checkpoint', async () => {
+    const { transaction, repository } = createHarness();
+    const start = transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await expect(
+      transaction.startTask({ projectId, scope: wholeProjectScope }),
+    ).rejects.toMatchObject({ code: 'TASK_BUSY' });
+    const task = await start;
+    expect(repository.create).toHaveBeenCalledTimes(1);
+    await transaction.finishTask(envelopeFor(task));
+    for (const expected of [
+      { candidateId: null, revision: 'C0' },
+      { candidateId, revision: 'C0' },
+    ]) {
+      await expect(
+        transaction.startTask({
+          projectId,
+          scope: wholeProjectScope,
+          expected,
+        }),
+      ).rejects.toMatchObject({ code: 'CANDIDATE_BASELINE_CHANGED' });
+    }
+    expect(transaction.readState().candidate?.state).toBe('ready');
+  });
+
+  it('keeps sound-only edits out of ABC, protects other tracks and rejects worktree tampering', async () => {
+    const { transaction, repository } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: { type: 'wholeProject', trackIds: ['track.guitar'] },
+      soundOnly: true,
+    });
+    const envelope = envelopeFor(task);
+    expect(task.allowedOperations).toEqual([
+      'updateTrackSound',
+      'updateTrackMix',
+    ]);
+    await expect(
+      transaction.applyScopedMusicChange({
+        envelope,
+        replacements: [{ trackId: 'track.guitar', abc: 'C4' }],
+      }),
+    ).rejects.toMatchObject({ code: 'OPERATION_NOT_ALLOWED' });
+    await expect(
+      transaction.updateTrackSound({
+        envelope,
+        trackId: 'track.bass',
+        patch: { volume: 80 },
+      }),
+    ).rejects.toMatchObject({ code: 'OPERATION_NOT_ALLOWED' });
+    await expect(
+      transaction.updateTrackSound({
+        envelope,
+        trackId: 'track.guitar',
+        patch: { presetId: 'standard-kit' },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(repository.writeSoundConfig).not.toHaveBeenCalled();
+    repository.readAuthority.mockResolvedValueOnce({
+      projectManifestSource: '{}',
+      compositionSource: initialSource.replace('z4', 'C4'),
+    });
+    await expect(transaction.finishTask(envelope)).rejects.toMatchObject({
+      code: 'UNEXPECTED_CANDIDATE_CHANGE',
+    });
+    expect(repository.createCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('requires whole-track authorization and a current scope revision before changing sound', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: {
+        type: 'timeRange',
+        trackIds: ['track.guitar'],
+        startTick: 0 as never,
+        endTick: 3840 as never,
+      },
+    });
+    const envelope = envelopeFor(task);
+    const update = {
+      envelope,
+      trackId: 'track.guitar',
+      patch: { volume: 80 },
+    } as const;
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'OPERATION_NOT_ALLOWED',
+    });
+    const pending = await transaction.requestScopeExtension({
+      envelope,
+      requestedScope: { type: 'wholeProject', trackIds: ['track.guitar'] },
+    });
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'TASK_SCOPE_EXTENSION_PENDING',
+    });
+    const expanded = await transaction.approveScopeExtension({
+      taskId,
+      requestId: pending.requestId,
+    });
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'STALE_SCOPE_REVISION',
+    });
+    await expect(
+      transaction.updateTrackSound({
+        ...update,
+        envelope: envelopeFor(expanded),
+      }),
+    ).resolves.toMatchObject({ volume: 80 });
+  });
+
+  it('does not authorize a hidden preset change when only volume was requested', async () => {
+    const { transaction, repository } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+      soundOnly: true,
+    });
+    const envelope = envelopeFor(task);
+    const changed = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.guitar', {
+      presetId: 'jazz-guitar',
+    });
+    const workspaceWith = (volume: number) => ({
+      projectManifestSource: '{}',
+      compositionSource: initialSource,
+      soundConfig: patchTrackSound(changed, 'track.guitar', { volume }),
+    });
+    repository.readAuthority
+      .mockResolvedValueOnce(workspaceWith(100))
+      .mockResolvedValueOnce(workspaceWith(80));
+    await transaction.updateTrackSound({
+      envelope,
+      trackId: 'track.guitar',
+      patch: { volume: 80 },
+    });
+    await expect(transaction.finishTask(envelope)).rejects.toMatchObject({
+      code: 'UNEXPECTED_CANDIDATE_CHANGE',
+    });
+    expect(repository.createCheckpoint).not.toHaveBeenCalled();
+  });
+
   it('creates the first formal Task on a Candidate frozen to clean Current', async () => {
     const { transaction, repository } = createHarness();
 
@@ -191,6 +342,8 @@ describe('CandidateTransaction lifecycle', () => {
       'replaceScopedMusic',
       'updateMusicalProperties',
       'resizeComposition',
+      'updateTrackSound',
+      'updateTrackMix',
     ]);
     expect(task).not.toHaveProperty('userIntent');
     expect(task).not.toHaveProperty('modelConfigurationId');
@@ -307,7 +460,11 @@ describe('CandidateTransaction authorization', () => {
       projectId,
       scope: { type: 'wholeProject', trackIds: ['track.drums'] },
     });
-    expect(subsetTask.allowedOperations).toEqual(['replaceScopedMusic']);
+    expect(subsetTask.allowedOperations).toEqual([
+      'replaceScopedMusic',
+      'updateTrackSound',
+      'updateTrackMix',
+    ]);
 
     const timed = createHarness();
     const timedTask = await timed.transaction.startTask({
@@ -330,6 +487,8 @@ describe('CandidateTransaction authorization', () => {
       'replaceScopedMusic',
       'updateMusicalProperties',
       'resizeComposition',
+      'updateTrackSound',
+      'updateTrackMix',
     ]);
   });
 
@@ -694,7 +853,7 @@ describe('CandidateTransaction A2-backed operations', () => {
     expect(repository.readAuthority).toHaveBeenCalledWith(
       expect.objectContaining({ candidateId }),
     );
-    expect(compile).toHaveBeenCalledWith(initialSource);
+    expect(compile).toHaveBeenCalledWith(initialSource, undefined);
     expect(getScoped).toHaveBeenCalledWith(
       expectedCompilation,
       wholeProjectScope,
@@ -760,7 +919,7 @@ describe('CandidateTransaction A2-backed operations', () => {
         replacements: [{ trackId: 'track.drums', abc: 'z4' }],
       }),
     ).resolves.toBe(nextCompilation);
-    expect(compile).toHaveBeenCalledWith(initialSource);
+    expect(compile).toHaveBeenCalledWith(initialSource, undefined);
     expect(replace).toHaveBeenCalledWith(compilation, wholeProjectScope, [
       { trackId: 'track.drums', abc: 'z4' },
     ]);
@@ -1367,6 +1526,7 @@ describe('CandidateTransaction acceptCandidate', () => {
       workspace,
       expect.stringContaining(candidateId),
       expect.anything(),
+      'P1',
     );
     expect(cleanup.authorizeAndAttempt).toHaveBeenCalledWith(
       '/project',
@@ -1410,7 +1570,7 @@ describe('CandidateTransaction acceptCandidate', () => {
         },
       },
     });
-    expect(finalCompile).toHaveBeenCalledWith(initialSource);
+    expect(finalCompile).toHaveBeenCalledWith(initialSource, undefined);
     expect(serializedWrites).not.toHaveBeenCalled();
     expect(repository.commitCompositionToCurrent).not.toHaveBeenCalled();
   });
@@ -1619,5 +1779,77 @@ describe('CandidateTransaction project-open reconciliation', () => {
     });
     expect(taskAfterReconcile.candidateId).toBe(candidateId);
     expect(repository.create).toHaveBeenCalledOnce();
+  });
+});
+
+describe('CandidateTransaction state notification', () => {
+  it('notifies observers with the ready Candidate after an agent/MCP finishTask', async () => {
+    const { transaction } = createHarness();
+    const observed: string[] = [];
+    transaction.onStateChange((change) => {
+      observed.push(change.candidate?.state ?? 'none');
+    });
+
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await transaction.finishTask(envelopeFor(task));
+
+    // The Agent/MCP path never flows through CandidateIpcHandler, so this
+    // onStateChange seam is the only way Core learns the Candidate is Ready.
+    expect(observed).toEqual(['active', 'ready']);
+    expect(transaction.readState().candidate?.state).toBe('ready');
+    expect(transaction.readState().task).toBeUndefined();
+  });
+
+  it('exposes the active Candidate and Task while an agent/MCP task is open', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+
+    const state = transaction.readState();
+    expect(state.candidate?.state).toBe('active');
+    expect(state.task?.taskId).toBe(task.taskId);
+  });
+});
+
+describe('CandidateTransaction candidate playback source', () => {
+  it('exposes no playback reference while there is no Ready Candidate', async () => {
+    const { transaction } = createHarness();
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+    expect(await transaction.readCandidateComposition()).toBeUndefined();
+
+    await transaction.cancelTask({
+      projectId,
+      candidateId,
+      taskId: task.taskId,
+    });
+    expect(transaction.readCandidatePlaybackReference()).toBeUndefined();
+  });
+
+  it('exposes the Ready Candidate checkpoint as the playback revision', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await transaction.finishTask(envelopeFor(task));
+
+    expect(transaction.readCandidatePlaybackReference()).toEqual({
+      candidateId,
+      revision: 'P1',
+    });
+    const composition = await transaction.readCandidateComposition();
+    expect(composition).toMatchObject({ candidateId, revision: 'P1' });
+    expect(composition?.compositionSource).toBe(initialSource);
   });
 });

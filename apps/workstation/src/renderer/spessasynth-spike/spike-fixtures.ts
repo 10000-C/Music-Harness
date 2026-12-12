@@ -7,7 +7,7 @@ import {
   type MIDIMessage,
   type ModifyMIDIOptions,
 } from 'spessasynth_core';
-import { createBundledP0SoundFont } from '../opendaw-runtime/builtin-soundfont.js';
+import { createSampleSoundFont } from './sample-soundfont.js';
 
 export interface SpikeNoteEvidence {
   readonly channel: number;
@@ -102,7 +102,7 @@ export const createSpikeMidiFile = (): ArrayBuffer => {
 
 /** Creates a tiny, deterministic SF2 with two selectable presets. */
 export const createSpikeSoundFont = (): ArrayBuffer => {
-  return createBundledP0SoundFont();
+  return createSampleSoundFont();
 };
 
 export const parseSpikeMidi = (

@@ -9,18 +9,25 @@ import {
   type TaskId,
 } from '@agent-music/contracts';
 
-import { createStrandsMcpClient } from './strands-mcp.js';
+import { Client, StreamableHTTPClientTransport } from './mcp-sdk-runtime.js';
 
 export interface TaskBootstrapDescriptorPort {
   read(): Promise<McpRuntimeDescriptor>;
 }
 
-export class StrandsTaskBootstrapError extends Error {
+export class TaskBootstrapError extends Error {
   public constructor(message: string) {
     super(message);
-    this.name = 'StrandsTaskBootstrapError';
+    this.name = 'TaskBootstrapError';
   }
 }
+
+type ControlRequest =
+  | { readonly name: 'getTaskContext'; readonly arguments: { taskId: TaskId } }
+  | {
+      readonly name: 'cancelOperation';
+      readonly arguments: { operationId: OperationId };
+    };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -29,6 +36,17 @@ const hasCanonicalTrackIds = (value: unknown): boolean =>
   Array.isArray(value) &&
   value.length === TRACK_IDS.length &&
   TRACK_IDS.every((trackId, index) => value[index] === trackId);
+
+const isPendingScopeExtension = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value.operationId === 'string' &&
+  typeof value.taskId === 'string' &&
+  typeof value.requestId === 'string' &&
+  typeof value.fromScopeRevision === 'number' &&
+  Number.isInteger(value.fromScopeRevision) &&
+  value.fromScopeRevision >= 0 &&
+  isTaskScope(value.requestedScope) &&
+  typeof value.createdAt === 'string';
 
 const isTaskContextView = (value: unknown): value is TaskContextView =>
   isRecord(value) &&
@@ -51,47 +69,74 @@ const isTaskContextView = (value: unknown): value is TaskContextView =>
     (operation) =>
       operation === 'replaceScopedMusic' ||
       operation === 'updateMusicalProperties' ||
-      operation === 'resizeComposition',
+      operation === 'resizeComposition' ||
+      operation === 'updateTrackSound' ||
+      operation === 'updateTrackMix',
   ) &&
   hasCanonicalTrackIds(value.trackIds) &&
-  typeof value.createdAt === 'string';
+  typeof value.createdAt === 'string' &&
+  (value.pendingScopeExtension === undefined ||
+    isPendingScopeExtension(value.pendingScopeExtension));
 
 const parseTextResult = (result: unknown): unknown => {
-  if (!isRecord(result) || !Array.isArray(result.content)) {
-    throw new StrandsTaskBootstrapError(
+  if (
+    !isRecord(result) ||
+    result.isError === true ||
+    !Array.isArray(result.content)
+  ) {
+    throw new TaskBootstrapError(
       'Music Core returned an invalid Task bootstrap result',
     );
   }
   const text = result.content.find(
-    (item): item is Record<string, unknown> & { readonly text: string } =>
-      isRecord(item) && typeof item.text === 'string',
+    (item): item is { readonly type: 'text'; readonly text: string } =>
+      isRecord(item) && item.type === 'text' && typeof item.text === 'string',
   );
   if (text === undefined) {
-    throw new StrandsTaskBootstrapError(
+    throw new TaskBootstrapError(
       'Music Core returned an invalid Task bootstrap result',
     );
   }
   try {
-    return JSON.parse(text.text) as unknown;
+    return JSON.parse(text.text);
   } catch {
-    throw new StrandsTaskBootstrapError(
+    throw new TaskBootstrapError(
       'Music Core returned an invalid Task bootstrap result',
     );
   }
 };
 
-const isOperationView = (value: unknown): value is OperationView =>
-  isRecord(value) &&
-  typeof value.operationId === 'string' &&
-  (value.type === 'generationPlan' || value.type === 'scopeExtension') &&
-  (value.state === 'pending' ||
-    value.state === 'succeeded' ||
-    value.state === 'rejected' ||
-    value.state === 'cancelled' ||
-    value.state === 'failed') &&
-  typeof value.createdAt === 'string';
+const isOperationView = (value: unknown): value is OperationView => {
+  if (
+    !isRecord(value) ||
+    typeof value.operationId !== 'string' ||
+    (value.type !== 'generationPlan' && value.type !== 'scopeExtension') ||
+    typeof value.createdAt !== 'string'
+  ) {
+    return false;
+  }
+  switch (value.state) {
+    case 'pending':
+      return value.type === 'generationPlan'
+        ? typeof value.summary === 'string' && isTaskScope(value.scope)
+        : value.request === undefined || isPendingScopeExtension(value.request);
+    case 'succeeded':
+      return isRecord(value.result) && isTaskContextView(value.result.task);
+    case 'rejected':
+    case 'cancelled':
+      return true;
+    case 'failed':
+      return (
+        isRecord(value.error) &&
+        typeof value.error.code === 'string' &&
+        typeof value.error.message === 'string'
+      );
+    default:
+      return false;
+  }
+};
 
-export class StrandsTaskBootstrapper {
+export class TaskBootstrapper {
   public constructor(
     private readonly descriptors: TaskBootstrapDescriptorPort,
   ) {}
@@ -101,65 +146,81 @@ export class StrandsTaskBootstrapper {
     taskId: TaskId,
     signal: AbortSignal,
   ): Promise<TaskContextView> {
-    const descriptor = await this.descriptors.read();
-    const client = createStrandsMcpClient(descriptor);
-    try {
-      const tools = await client.listTools();
-      const getTaskContext = tools.find(
-        (tool) => tool.name === 'getTaskContext',
+    const context = await this.call(
+      { name: 'getTaskContext', arguments: { taskId } },
+      signal,
+    );
+    if (
+      !isTaskContextView(context) ||
+      context.projectId !== projectId ||
+      context.taskId !== taskId
+    ) {
+      throw new TaskBootstrapError(
+        'Music Core returned an invalid Task bootstrap context',
       );
-      if (getTaskContext === undefined) {
-        throw new StrandsTaskBootstrapError(
-          'Music Core does not expose getTaskContext',
-        );
-      }
-      const result = await client.callTool(
-        getTaskContext,
-        { taskId },
-        { signal },
-      );
-      const context = parseTextResult(result);
-      if (!isTaskContextView(context)) {
-        throw new StrandsTaskBootstrapError(
-          'Music Core returned an invalid Task bootstrap context',
-        );
-      }
-      return context;
-    } finally {
-      await client.disconnect();
     }
+    return context;
   }
+
   public async cancelOperation(
     projectId: ProjectId,
     operationId: OperationId,
     signal: AbortSignal,
   ): Promise<OperationView> {
+    const operation = await this.call(
+      { name: 'cancelOperation', arguments: { operationId } },
+      signal,
+    );
+    if (
+      !isOperationView(operation) ||
+      operation.operationId !== operationId ||
+      (operation.state === 'succeeded' &&
+        operation.result.task.projectId !== projectId)
+    ) {
+      throw new TaskBootstrapError(
+        'Music Core returned an invalid Operation result',
+      );
+    }
+    return operation;
+  }
+
+  private async call(
+    request: ControlRequest,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    signal.throwIfAborted();
     const descriptor = await this.descriptors.read();
-    const client = createStrandsMcpClient(descriptor);
+    signal.throwIfAborted();
+    const client = new Client({
+      name: 'agent-music-workstation-agent',
+      version: '1.0.0',
+    });
+    const transport = new StreamableHTTPClientTransport(
+      new URL(descriptor.endpoint),
+      {
+        requestInit: {
+          headers: { Authorization: `Bearer ${descriptor.instanceToken}` },
+        },
+      },
+    );
     try {
-      const tools = await client.listTools();
-      const cancelOperation = tools.find(
-        (tool) => tool.name === 'cancelOperation',
-      );
-      if (cancelOperation === undefined) {
-        throw new StrandsTaskBootstrapError(
-          'Music Core does not expose cancelOperation',
+      await client.connect(transport, { signal });
+      const { tools } = await client.listTools(undefined, { signal });
+      if (!tools.some((tool) => tool.name === request.name)) {
+        throw new TaskBootstrapError(
+          `Music Core does not expose ${request.name}`,
         );
       }
-      const result = await client.callTool(
-        cancelOperation,
-        { operationId },
-        { signal },
+      return parseTextResult(
+        await client.callTool(request, undefined, { signal }),
       );
-      const operation = parseTextResult(result);
-      if (!isOperationView(operation)) {
-        throw new StrandsTaskBootstrapError(
-          'Music Core returned an invalid Operation result',
-        );
-      }
-      return operation;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     } finally {
-      await client.disconnect();
+      // Closing the client alone leaves the session registered in Core.
+      await transport.terminateSession().catch(() => undefined);
+      await client.close();
     }
   }
 }

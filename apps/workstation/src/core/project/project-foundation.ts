@@ -1,7 +1,8 @@
 import {
+  DEFAULT_SOUND_CONFIG,
+  serializeSoundConfig,
   type OpenedProject,
   type ProjectId,
-  type ProjectManifest,
   type ProjectOpenState,
 } from '@agent-music/contracts';
 import { randomUUID } from 'node:crypto';
@@ -48,58 +49,23 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
   async createProject(projectPath: string): Promise<OpenedProject> {
     this.assertNoActiveProject();
     const absolutePath = resolve(projectPath);
-    const createdDirectory = await this.prepareEmptyTarget(absolutePath);
-    let lock: ProjectWriteLock | undefined;
-
-    try {
-      await Promise.all([
-        mkdir(join(absolutePath, 'exports'), { recursive: true }),
-        mkdir(join(absolutePath, '.agent-music', 'cache'), {
-          recursive: true,
-        }),
-        mkdir(join(absolutePath, '.agent-music', 'locks'), {
-          recursive: true,
-        }),
-      ]);
-
-      const projectId = randomUUID() as ProjectId;
-      lock = await ProjectWriteLock.acquire(absolutePath, projectId);
-      await Promise.all([
-        writeFile(
-          join(absolutePath, 'project.json'),
-          serializeProjectManifest(createProjectManifest(projectId)),
-          { encoding: 'utf8', mode: 0o600 },
-        ),
-        writeFile(
-          join(absolutePath, 'composition.abc'),
-          this.createInitialComposition(),
-          { encoding: 'utf8', mode: 0o600 },
-        ),
-      ]);
-      await this.git.init(absolutePath);
-      await this.git.commitAuthorityFiles(absolutePath, 'Initial Current');
-      const snapshot = await this.authority.readCleanCurrent(absolutePath);
-      this.activateSession(projectId, absolutePath, lock, 'ready');
-      return this.toOpenedProject(absolutePath, snapshot, 'ready');
-    } catch (error) {
-      await lock?.release();
-      await this.cleanFailedTarget(absolutePath, createdDirectory);
-      throw error;
-    }
+    const target = await this.createRepositoryFromAuthority(absolutePath, {
+      compositionSource: createInitialComposition(),
+    });
+    this.session = target.session;
+    return this.toOpenedProject(absolutePath, target.snapshot, 'ready');
   }
 
   async openProject(projectPath: string): Promise<OpenedProject> {
     this.assertNoActiveProject();
     const absolutePath = resolve(projectPath);
     let manifestSource: string;
-    let currentRevision: string;
 
     try {
-      await this.git.configureRepository(absolutePath);
-      [manifestSource, currentRevision] = await Promise.all([
-        this.git.readMainFile(absolutePath, 'project.json'),
-        this.git.mainRevision(absolutePath),
-      ]);
+      manifestSource = await this.git.readMainFile(
+        absolutePath,
+        'project.json',
+      );
     } catch {
       throw new ProjectError(
         'PROJECT_INVALID',
@@ -114,26 +80,17 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
     );
 
     try {
-      const dirty = (await this.git.statusPorcelain(absolutePath)) !== '';
-      if (dirty) {
-        this.activateSession(
-          manifest.projectId,
-          absolutePath,
-          lock,
-          'recoveryRequired',
-        );
-        return {
-          projectId: manifest.projectId,
-          projectPath: absolutePath,
-          currentRevision,
-          state: 'recoveryRequired',
-          manifest,
-        };
-      }
-
-      const snapshot = await this.authority.readCleanCurrent(absolutePath);
-      this.activateSession(manifest.projectId, absolutePath, lock, 'ready');
-      return this.toOpenedProject(absolutePath, snapshot, 'ready');
+      const snapshot = await this.authority.readCommittedCurrent(absolutePath);
+      await this.git.configureRepository(absolutePath);
+      const status = await this.git.statusPorcelain(absolutePath);
+      const state = status === '' ? 'ready' : 'recoveryRequired';
+      this.session = this.createSession(
+        manifest.projectId,
+        absolutePath,
+        lock,
+        state,
+      );
+      return this.toOpenedProject(absolutePath, snapshot, state);
     } catch (error) {
       await lock.release();
       throw error;
@@ -144,11 +101,9 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
     const sourceSession = this.requireSession();
     const sourceSnapshot = await this.readCleanCurrent();
     const targetAbsolutePath = resolve(targetPath);
-    const targetManifest = createProjectManifest(randomUUID() as ProjectId);
     const target = await this.createRepositoryFromAuthority(
       targetAbsolutePath,
-      targetManifest,
-      sourceSnapshot.compositionSource,
+      sourceSnapshot,
     );
 
     try {
@@ -209,10 +164,6 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
     return session.writes.run(operation);
   }
 
-  private createInitialComposition(): string {
-    return createInitialComposition();
-  }
-
   private assertNoActiveProject(): void {
     if (this.session) {
       throw new ProjectError(
@@ -227,15 +178,6 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
       throw new ProjectError('PROJECT_NOT_OPEN', 'No project is open');
     }
     return this.session;
-  }
-
-  private activateSession(
-    projectId: ProjectId,
-    projectPath: string,
-    lock: ProjectWriteLock,
-    state: ProjectOpenState,
-  ): void {
-    this.session = this.createSession(projectId, projectPath, lock, state);
   }
 
   private createSession(
@@ -255,13 +197,13 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
 
   private async createRepositoryFromAuthority(
     projectPath: string,
-    manifest: ProjectManifest,
-    compositionSource: string,
+    source: Pick<CurrentAuthoritySnapshot, 'compositionSource' | 'soundConfig'>,
   ): Promise<{
     readonly session: ProjectSession;
     readonly snapshot: CurrentAuthoritySnapshot;
     readonly rollback: () => Promise<void>;
   }> {
+    const manifest = createProjectManifest(randomUUID() as ProjectId);
     const createdDirectory = await this.prepareEmptyTarget(projectPath);
     let lock: ProjectWriteLock | undefined;
 
@@ -282,10 +224,19 @@ export class ProjectFoundation implements ProjectAuthorityAccess {
           serializeProjectManifest(manifest),
           { encoding: 'utf8', mode: 0o600 },
         ),
-        writeFile(join(projectPath, 'composition.abc'), compositionSource, {
-          encoding: 'utf8',
-          mode: 0o600,
-        }),
+        writeFile(
+          join(projectPath, 'composition.abc'),
+          source.compositionSource,
+          {
+            encoding: 'utf8',
+            mode: 0o600,
+          },
+        ),
+        writeFile(
+          join(projectPath, 'sound-config.json'),
+          serializeSoundConfig(source.soundConfig ?? DEFAULT_SOUND_CONFIG),
+          { encoding: 'utf8', mode: 0o600 },
+        ),
       ]);
       await this.git.init(projectPath);
       await this.git.commitAuthorityFiles(projectPath, 'Initial Current');

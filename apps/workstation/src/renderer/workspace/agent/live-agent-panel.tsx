@@ -1,9 +1,29 @@
+import { useEffect, useId, useRef } from 'react';
+import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/PaperPlaneTilt';
 import { PlusIcon } from '@phosphor-icons/react/Plus';
 import logoImg from '../../logo.png';
 import { StopIcon } from '@phosphor-icons/react/Stop';
 import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
+
+const toolLabels: Readonly<Record<string, string>> = {
+  getTaskContext: 'Read edit scope',
+  getScopedComposition: 'Read arrangement',
+  listSoundOptions: 'Browse instrument presets',
+  getTrackSound: 'Read track sound and mix',
+  updateTrackSound: 'Adjust instrument and brightness',
+  updateTrackMix: 'Adjust volume and pan',
+  submitGenerationPlan: 'Submit arrangement plan',
+  requestScopeExtension: 'Request a wider selection',
+  getOperation: 'Check task status',
+  cancelOperation: 'Cancel operation',
+  replaceScopedMusic: 'Edit selected music',
+  updateMusicalProperties: 'Update tempo and meter',
+  resizeComposition: 'Resize arrangement',
+  finishTask: 'Validate changes',
+};
 
 interface LiveAgentPanelProps {
   readonly state: LiveAgentState | null;
@@ -26,36 +46,49 @@ export const LiveAgentPanel = ({
   onCreateSession,
   onSelectSession,
 }: LiveAgentPanelProps) => {
+  const composerId = useId();
+  const messagesRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
   const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
   const error = state?.error ?? null;
   const activeSession = state?.activeSession ?? null;
   const sessions = state?.sessions ?? [];
+  const activity = state?.toolActivity ?? [];
+  const usingTools = activity.some((call) => call.status === 'running');
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (container === null) return undefined;
+    const scrollToBottom = (): void => {
+      container.scrollTop = container.scrollHeight;
+    };
+    scrollToBottom();
+    const frame = window.requestAnimationFrame(scrollToBottom);
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [messages.length, streamingText, isExecuting, activity.length, error]);
+  const activeSessionIndex =
+    activeSession === null
+      ? -1
+      : sessions.findIndex((s) => s.sessionId === activeSession.sessionId);
+  const sessionSubtitle =
+    activeSession === null
+      ? 'Creative collaborator'
+      : activeSessionIndex >= 0
+        ? `Session · ${String(activeSessionIndex + 1)}`
+        : 'Session · Active';
 
   return (
     <aside className="agent-panel" aria-label="Music Harness Agent studio chat">
       <header className="agent-chat__header">
         <span className="agent-chat__avatar" aria-hidden="true">
-          <img
-            src={logoImg}
-            alt=""
-            style={{
-              width: '22px',
-              height: '22px',
-              transform: 'scale(2.2)',
-              objectFit: 'contain',
-              filter: 'invert(1)',
-            }}
-          />
+          <img src={logoImg} alt="" className="agent-chat__logo" />
         </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2>Music Harness</h2>
-          <small>
-            {activeSession !== null
-              ? `Session · ${activeSession.sessionId.slice(0, 8)}`
-              : 'Creative collaborator'}
-          </small>
+        <div className="agent-chat__title">
+          <h2>MUSE Agent</h2>
+          <small title={activeSession?.sessionId}>{sessionSubtitle}</small>
         </div>
         {projectOpen && sessions.length > 1 && (
           <select
@@ -69,9 +102,9 @@ export const LiveAgentPanel = ({
             }}
             aria-label="Switch conversation session"
           >
-            {sessions.map((s) => (
+            {sessions.map((s, index) => (
               <option key={s.sessionId} value={s.sessionId}>
-                {s.sessionId.slice(0, 8)}
+                Session {index + 1}
               </option>
             ))}
           </select>
@@ -90,60 +123,121 @@ export const LiveAgentPanel = ({
         )}
       </header>
 
-      <div className="agent-chat__messages" aria-live="polite">
-        {!projectOpen ? null : (
-          <>
-            {messages.length === 0 && streamingText.length === 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant">
-                <p>
-                  Tell me what you want to hear differently in your arrangement.
-                </p>
-              </article>
-            )}
-            {messages.map((message, index) => (
-              <article
-                key={index}
-                className={`agent-chat__message ${
-                  message.role === 'user'
-                    ? 'agent-chat__message--user'
-                    : 'agent-chat__message--assistant'
-                }`}
-              >
-                <p>{message.text}</p>
-              </article>
-            ))}
-            {streamingText.length > 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--streaming">
-                <small>Working on your arrangement…</small>
-                <p>{streamingText}</p>
-              </article>
-            )}
-            {isExecuting && streamingText.length === 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant">
-                <small>Thinking</small>
-                <p>Developing ideas for your arrangement…</p>
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  className="agent-chat__stop-btn"
+      <div className="agent-chat__thread">
+        <div
+          ref={messagesRef}
+          className="agent-chat__messages"
+          aria-live="polite"
+        >
+          {!projectOpen ? null : (
+            <>
+              {messages.length === 0 && streamingText.length === 0 && (
+                <article className="agent-chat__message agent-chat__message--assistant">
+                  <p>
+                    Tell me what you want to hear differently in your
+                    arrangement.
+                  </p>
+                </article>
+              )}
+              {messages.map((message, index) => (
+                <article
+                  key={index}
+                  className={`agent-chat__message ${
+                    message.role === 'user'
+                      ? 'agent-chat__message--user'
+                      : 'agent-chat__message--assistant'
+                  }`}
                 >
-                  <StopIcon size={12} weight="fill" /> Stop
-                </button>
-              </article>
-            )}
-            {error !== null && (
-              <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--error">
-                <small>{error.code}</small>
-                <p>{error.message}</p>
-              </article>
-            )}
-          </>
+                  <p>{message.text}</p>
+                </article>
+              ))}
+              {streamingText.length > 0 && (
+                <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--streaming">
+                  <small>Working on your arrangement…</small>
+                  <p>{streamingText}</p>
+                </article>
+              )}
+              {error !== null && (
+                <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--error">
+                  <small>{error.code}</small>
+                  <p>{error.message}</p>
+                </article>
+              )}
+            </>
+          )}
+        </div>
+
+        {projectOpen && isExecuting && !streamingText && (
+          <section className="agent-progress" aria-label="Agent activity">
+            <div
+              className="agent-progress__body"
+              role="status"
+              aria-atomic="true"
+            >
+              <div className="agent-progress__headline">
+                <span className="agent-progress__wave" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {usingTools ? 'Using music tools' : 'Thinking…'}
+              </div>
+              {activity.map((call) => (
+                <div
+                  className="agent-progress__call"
+                  key={call.callId}
+                  data-status={call.status}
+                >
+                  {call.status === 'running' ? (
+                    <span className="agent-progress__dot" aria-hidden="true" />
+                  ) : call.status === 'succeeded' ? (
+                    <CheckCircleIcon
+                      size={16}
+                      weight="fill"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <WarningCircleIcon
+                      size={16}
+                      weight="fill"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div>
+                    {toolLabels[call.toolName] ?? 'Music tool'}
+                    <span
+                      className={
+                        call.status === 'failed'
+                          ? 'agent-progress__error'
+                          : 'sr-only'
+                      }
+                    >
+                      {' '}
+                      · {call.status}
+                    </span>
+                    <code>MCP · {call.toolName}</code>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="agent-chat__stop-btn"
+            >
+              <StopIcon size={12} weight="fill" /> Stop
+            </button>
+          </section>
         )}
       </div>
-
-      <label className="agent-composer">
-        <span className="sr-only">Message Music Harness</span>
+      <div className="agent-composer">
+        <label htmlFor={composerId} className="sr-only">
+          Message Music Harness
+        </label>
         <textarea
+          id={composerId}
           rows={3}
           value={prompt}
           disabled={!projectOpen || isExecuting}
@@ -159,6 +253,7 @@ export const LiveAgentPanel = ({
           }}
           onKeyDown={(event) => {
             if (
+              !event.nativeEvent.isComposing &&
               event.key === 'Enter' &&
               (event.metaKey || event.ctrlKey) &&
               projectOpen &&
@@ -189,7 +284,7 @@ export const LiveAgentPanel = ({
           </button>
         )}
         <small>Ctrl/⌘ ↵ to send request</small>
-      </label>
+      </div>
     </aside>
   );
 };

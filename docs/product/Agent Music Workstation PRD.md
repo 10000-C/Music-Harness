@@ -311,18 +311,12 @@ P0：
 
 ### 4.8 音色与混音
 
-P0：
+S1–S3 保留六轨，内置 42 个 FluidR3 GM 预设。鼓轨使用 6 套鼓组；其余五轨可在 36 个旋律音色中选择，优先推荐同类乐器。换音色不改音高和节奏。空轨可播放短示例。
 
-- 固定六轨使用首发映射；
-- 不向 Agent 开放乐器预设、效果器链、音色宏、Volume 或 Pan 写工具；
-- Solo / Mute 是临时试听状态，不进入 Current、Candidate 或导出。
-
-P1：
-
-- 增加 `listSoundOptions`、`updateTrackSound`、`updateTrackMix`；
-- 支持 Agent 修改精选乐器预设、效果器链、音色宏、Volume 和 Pan；
-- 增加 `sound-config.json` 作为 Git 权威事实文件；
-- 正式用户音色和基础混音编辑可与该阶段一并实现。
+- 音量、明亮度和声像均为 0–127 的绝对值，默认为 100、64、64。Mute 和 Solo 仅监听，不写入项目或导出。
+- 用户本地即时预听，撤销草稿不影响已有候选。保存草稿生成候选检查点；如果已有 Ready 候选，则在该检查点上继续。接受和拒绝作用于整个候选。
+- Agent 的整轨音色修改必须获得对应轨道的 `wholeProject` 授权。`timeRange` 不授予整轨修改权。`soundOnly` 任务不得修改 ABC 或曲长。
+- 效果器链、自定义 DSP 和音色自动化尚未实现。
 
 ---
 
@@ -434,7 +428,7 @@ Scope Mapping：
 创建项目时立即：
 
 1. 创建项目目录；
-2. 写入空白 `project.json` 和 `composition.abc`；
+2. 写入 `project.json`、空白 `composition.abc` 和默认 `sound-config.json`；
 3. 初始化 Git；
 4. 提交 Initial Empty Current Revision。
 
@@ -478,8 +472,8 @@ Candidate 的业务生命周期与 branch/worktree 物理清理分离。Accept �
 - 每个成功 Task 都产生唯一 checkpoint；即使没有内容变化，也允许 empty checkpoint commit；
 - Task 内成功写入在 `finishTask` 前可以保持未提交；
 - `finishTask` 必须同时通过 A3 事务校验与 A2 最终音乐校验；验证失败不提交，并保留当前修改供 Agent 修复；
-- Candidate checkpoint 只提交 `composition.abc`；`project.json` 必须与 Candidate `baseRevision` 完全一致；
-- Candidate worktree 若出现除预期 `composition.abc` 变化之外的 tracked/untracked 非忽略变化，`finishTask` fail-closed；
+- Candidate checkpoint 只提交 `composition.abc` 及存在的 `sound-config.json`；`project.json` 必须与 Candidate `baseRevision` 完全一致；
+- Candidate worktree 若出现除预期 `composition.abc`、`sound-config.json` 变化之外的 tracked/untracked 非忽略变化，`finishTask` fail-closed；
 - 用户取消 Task 时先使 Task 授权失效，再整体回滚到 `taskBaseCheckpoint`；若 Candidate 此前已有成功 checkpoint，则恢复到上一个 Ready；若取消的是首个 Task且 Candidate 从未产生成功 checkpoint，则同时结束该空 Candidate；
 - Reject 比 Cancel 更强：Reject 放弃整个 Candidate，而 Cancel 只撤销当前 Task；
 - Accept 时 Candidate 内部 checkpoint 被 squash 为一个新的 Current Revision。
@@ -508,7 +502,7 @@ P0 不保证：
 - 若基线漂移，Candidate 立即进入 `stale`，活动 Task 授权失效，只允许 Reject；
 - Current 出现未提交修改时停止 Candidate 使用并提示恢复最后有效 Current；
 - P0 不支持采用、合并、rebase 或导入外部 Current 修改；
-- Candidate Task 内允许 `composition.abc` 存在合法未提交修改，但 `project.json` 与其他非忽略文件不得产生业务变化。
+- Candidate Task 内允许 `composition.abc` 和 `sound-config.json` 存在合法未提交修改，但 `project.json` 与其他非忽略文件不得产生业务变化。
 
 ---
 
@@ -574,9 +568,9 @@ P0 不保证：
 
 ---
 
-## 9. P0 MCP Tool List
+## 9. MCP Tool List
 
-P0 向 Agent 暴露 10 个高层工具：
+工作台向 Agent 暴露 14 个高层工具：
 
 1. `getTaskContext`：读取当前项目、Candidate、Task Scope、能力和状态；
 2. `getScopedComposition`：读取 Scope 内 Canonical ABC 和必要的只读上下文；
@@ -587,14 +581,18 @@ P0 向 Agent 暴露 10 个高层工具：
 7. `replaceScopedMusic`：提交既有 Scope 内 ABC 片段，由 Music Core 定位并原子替换；timeRange 修改保持总曲长；
 8. `updateMusicalProperties`：在覆盖全部六轨的 `wholeProject` Task 中修改工程级初始 Meter / Tempo；不改变曲长；
 9. `resizeComposition`：在覆盖全部六轨的 `wholeProject` Task 中将总小节数确定性 resize 到 `targetMeasureCount`；Core 自动维护六轨 Rest、`totalTicks` 和所有派生输出；
-10. `finishTask`：执行完整验证，成功后创建一个 Task checkpoint。
+10. `finishTask`：执行完整验证，成功后创建一个 Task checkpoint；
+11. `listSoundOptions`：列出可用预设，可按轨道筛选；
+12. `getTrackSound`：读取已授权轨道的配置；
+13. `updateTrackSound`：修改预设或明亮度；
+14. `updateTrackMix`：修改音量或声像。
 
 Agent 不获得以下工具：
 
 - Accept / Reject Candidate；
 - 播放、暂停和 Current/Candidate 切换；
 - 轨道增删、复制、排序或角色替换；
-- P0 音色、效果器和混音写入；
+- 任意效果器和插件写入；
 - 文件、Git 或 openDAW 底层对象访问。
 
 `replaceScopedMusic` 直接接收 ABC 片段。结构化 MusicPatch 仅作为 Music Core 内部事务表示，不要求 Agent 构造第二套编曲格式。
@@ -650,6 +648,7 @@ P0 不显示：
 project/
 ├── project.json
 ├── composition.abc
+├── sound-config.json
 └── .git/
 ```
 
@@ -676,7 +675,7 @@ project/
 - Git `main` HEAD 是唯一 Current 指针；
 - `project.json` 不保存 Current SHA 或 Candidate 信息；
 - P0 删除 `metadata.json` 和 `composition.map.json`；
-- P1 音色与混音上线后增加 `sound-config.json`。
+- 新项目将 `sound-config.json` 纳入版本管理；旧项目缺失文件时使用原有默认音色，打开不写盘。
 
 ### 11.2 派生数据与 UI 状态
 
@@ -780,7 +779,7 @@ P0 只允许从 Current 导出：
 
 Candidate 不允许正式导出。Canonical ABC 继续作为工程唯一事实来源和 WAV 合成的内部输入，但不作为 P0 用户导出格式。
 
-A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A2 的 `StandardMidiDocument.fileBytes`。桌面导出层使用同一 A5 快照中的 Canonical ABC，通过 abcjs Synth 生成 WAV。
+A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A2 的 `StandardMidiDocument.fileBytes`。桌面导出层将同一 A5 快照中的 MIDI 交给 SpessaSynth，使用与试听相同的内置音色生成 WAV。
 
 标准 MIDI 至少保留：
 
@@ -798,9 +797,7 @@ A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A
 
 ### 14.1 P1
 
-- Agent 音色、效果器和基础混音工具；
-- `sound-config.json`；
-- 用户正式音色、Volume 和 Pan 编辑；
+- Agent 效果器链与音色宏；
 - 整曲 Stems 导出；
 - 最近项目列表；
 - 已完整验证 Candidate 的异常恢复；
@@ -872,7 +869,7 @@ A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A
 10. 最后 Current 的可靠恢复；
 11. Chat Completions 的工具调用、流式、取消和超时；
 12. MIDI 导出核心数据；
-13. 桌面端 abcjs Synth 可从 A5 提供的已验证 Canonical ABC 生成整曲 WAV，并验证资源加载、时长/尾音和文件输出。
+13. 桌面端 SpessaSynth 可从 A5 提供的已验证 MIDI 生成整曲 WAV，并验证资源加载、时长/尾音和文件输出。
 
 Gate 失败时必须以可复现证据调整技术方案；MIDI/WAV 导出是 P0 发布能力，不以回退到 openDAW 离线渲染规避失败。
 
@@ -911,12 +908,12 @@ P0 发布必须满足：
 27. P0 不支持局部变拍；
 28. 支持工具链验证通过的调式和局部 Key Event；
 29. P0 使用自研 React 时间轴与 Transport，不加载 openDAW Studio UI，Piano Roll 不显示；
-30. P0 Agent 不具有音色与混音写权限；
+30. Agent 音色与混音写入不得超出获准的整轨范围；
 31. 自动修复次数可配置且必须有限；
 32. API Key 不进入项目、Git、Agent Session Storage 或日志；
 33. MIDI 和 WAV 只能从 clean Current 导出；
 34. Candidate 不能导出；
-35. WAV 必须由桌面端 abcjs 从 A5 同一 Current 快照中的已验证 Canonical ABC 合成；
+35. WAV 必须由桌面端 SpessaSynth 从 A5 同一 Current 快照中的 MIDI 和内置音色合成；
 36. “另存为”生成新项目且不保留原 Git 历史。
 37. 同一窗口从 Project A 切到 Project B 时不启动第二个 Core/MCP，正式产品的 Core/MCP/Agent 进程与 MCP Endpoint 保持不变。
 38. 若切换时存在 Agent execution 或 Active Task，UI 必须先提示；确认后等待统一 Cancel、必要的 Task rollback 与旧 Project 安全关闭完成才进入 B，拒绝或失败时保持 A。
@@ -949,11 +946,11 @@ P0 发布必须满足：
 22. P0 实现 Scope Mapping，但 Mapping 是缓存，不进入 Git。
 23. P0 不持久化 Note、MIDI、AST 或 openDAW Runtime ID。
 24. P0 使用单一 `composition.abc` 和六个固定 Voice。
-25. P0 项目 Git 权威文件只有 `project.json` 与 `composition.abc`。
-26. P1 增加 `sound-config.json` 和 Agent 音色/混音工具。
+25. 项目 Git 权威文件是 `project.json`、`composition.abc` 和 `sound-config.json`。
+26. 旧工程首次接受音色修改时新增 `sound-config.json`。
 27. P0 每个成功 Task 形成唯一 Candidate checkpoint，即使无内容变化也允许 empty commit。
 28. `finishTask` validation failure 保留修改；有限修复策略属于 A4 Agent Workflow。其他最终 execution failure 取消并回滚当前 Task。
-29. Current 必须 Git clean；Candidate 只允许 `composition.abc` 出现预期 Task 修改，其他非忽略变化 fail-closed。
+29. Current 必须 Git clean；Candidate 只允许 `composition.abc` 和 `sound-config.json` 出现预期 Task 修改，其他非忽略变化 fail-closed。
 30. Git `main` HEAD 是唯一 Current 指针。
 31. P0 使用固定 PPQ Tick，项目标准 PPQ 为 960，不静默量化。
 32. Current 与 Candidate 各缓存一份 RuntimeSnapshot，但只运行一个 openDAW Runtime。

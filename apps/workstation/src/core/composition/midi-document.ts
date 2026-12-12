@@ -2,6 +2,10 @@ import { writeMidi, type MidiData, type MidiEvent } from 'midi-file';
 
 import {
   PROJECT_PPQ,
+  DEFAULT_SOUND_CONFIG,
+  getSoundPreset,
+  type SoundConfig,
+  type TrackSound,
   TRACK_IDS,
   type KeyEvent,
   type MidiNoteEvent,
@@ -13,7 +17,7 @@ import {
 import type { CanonicalAbcCompilation } from './composition-types.js';
 import { createMidiTempoFromBpm } from './midi-tempo.js';
 
-const TRACK_CHANNELS = [9, 0, 1, 2, 3, 4] as const;
+import { trackInstruments } from '../../shared/track-instruments.js';
 
 type WithoutDelta<T> = T extends unknown ? Omit<T, 'deltaTime'> : never;
 type MidiEventInput = WithoutDelta<MidiEvent>;
@@ -174,13 +178,14 @@ const createSemanticTrack = (
 
   return {
     trackId,
-    channel: TRACK_CHANNELS[trackIndex] ?? trackIndex,
+    channel: trackInstruments[trackId].channel,
     notes,
   };
 };
 
 const createMidiTrackEvents = (
   track: StandardMidiTrack,
+  sound: TrackSound,
   totalTicks: number,
 ): MidiEvent[] => {
   const events: AbsoluteMidiEvent[] = [
@@ -189,8 +194,52 @@ const createMidiTrackEvents = (
       order: 0,
       event: { meta: true, type: 'trackName', text: track.trackId },
     },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType: 0,
+        value: 0,
+      },
+    },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType: 32,
+        value: 0,
+      },
+    },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'programChange',
+        channel: track.channel,
+        programNumber: getSoundPreset(sound.presetId).program,
+      },
+    },
   ];
-
+  for (const [controllerType, value] of [
+    [7, sound.volume],
+    [74, sound.brightness],
+    [10, sound.pan],
+  ] as const) {
+    events.push({
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType,
+        value,
+      },
+    });
+  }
   for (const note of track.notes) {
     events.push(
       {
@@ -221,6 +270,7 @@ const createMidiTrackEvents = (
 
 export const createStandardMidiDocument = (
   compilation: CanonicalAbcCompilation,
+  soundConfig: SoundConfig = DEFAULT_SOUND_CONFIG,
 ): StandardMidiDocument => {
   const tracks = TRACK_IDS.map((_trackId, index) =>
     createSemanticTrack(compilation, index),
@@ -234,7 +284,11 @@ export const createStandardMidiDocument = (
     tracks: [
       createMetaTrack(compilation),
       ...tracks.map((track) =>
-        createMidiTrackEvents(track, compilation.totalTicks),
+        createMidiTrackEvents(
+          track,
+          soundConfig.tracks[track.trackId],
+          compilation.totalTicks,
+        ),
       ),
     ],
   };

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +8,9 @@ import {
   HttpTaskRollback,
   RuntimeDescriptorDiscovery,
   createAgentService,
+  createFileAgentLogger,
+  createFileAgentDiagnostics,
+  describeError,
 } from '@agent-music/agent';
 
 /**
@@ -26,6 +30,26 @@ const agentMusicHome =
   process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music');
 const runtimeDirectory = join(agentMusicHome, 'runtime');
 
+const logger = createFileAgentLogger({
+  logPath: join(agentMusicHome, 'agent', 'logs', 'agent.log'),
+});
+
+// Last-resort handlers: without them an escaping error kills the child with the
+// stack printed to a pipe the supervisor may already have closed, leaving the
+// failure invisible in the UI and on disk alike.
+process.on('uncaughtException', (error: Error) => {
+  logger.error('agent process uncaught exception', {
+    error: describeError(error),
+  });
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason: unknown) => {
+  logger.error('agent process unhandled rejection', {
+    error: describeError(reason),
+  });
+  process.exit(1);
+});
+
 const emit = (event: AgentProcessEvent): void => {
   process.send?.(event);
   if (event.type === 'agent.process.stopped') {
@@ -39,16 +63,27 @@ const emit = (event: AgentProcessEvent): void => {
 const service = createAgentService({
   paths: {
     settingsPath: join(agentMusicHome, 'settings.json'),
-    sessionIndexPath: join(agentMusicHome, 'agent', 'session-index.json'),
-    sessionStorageRoot: join(agentMusicHome, 'agent', 'sessions'),
+    sessionIndexPath: join(agentMusicHome, 'agent', 'codex-session-index.json'),
+    sessionStorageRoot: join(agentMusicHome, 'agent', 'codex-sessions'),
     runtimeDirectory,
   },
   rollback: new HttpTaskRollback({
     descriptors: new RuntimeDescriptorDiscovery(runtimeDirectory),
   }),
+  logger,
+  ...(process.env.AGENT_MUSIC_DIAGNOSTICS === '1'
+    ? {
+        diagnostics: {
+          diagnostics: createFileAgentDiagnostics(
+            join(agentMusicHome, 'agent', 'diagnostics', 'events.jsonl'),
+          ),
+          createInvocationId: randomUUID,
+        },
+      }
+    : {}),
 });
 
-const entrypoint = new AgentProcessEntrypoint(service, emit);
+const entrypoint = new AgentProcessEntrypoint(service, emit, logger);
 
 process.on('message', (message: unknown) => {
   void entrypoint.handle(message).catch(() => {

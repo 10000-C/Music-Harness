@@ -105,7 +105,7 @@ export const ExportCurrentView = ({
         <div>
           <strong>
             {readiness === 'preparing'
-              ? 'Export preparation is coming next'
+              ? 'Ready to export saved Current'
               : 'Export is waiting for Current'}
           </strong>
           <p>{inputDescription}</p>

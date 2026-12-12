@@ -1,3 +1,4 @@
+import { trackInstruments } from '../../shared/track-instruments.js';
 import type { TrackId } from '../b-contracts/index.js';
 import { competitionCandidatePianoPatch } from './competition-demo-view-model.js';
 import { trackPresentation } from './timeline/track-palette.js';
@@ -10,15 +11,6 @@ interface TrackInspectorProps {
   readonly onToggleMute: (trackId: TrackId) => void;
   readonly onToggleSolo: (trackId: TrackId) => void;
 }
-
-const instrumentLabel: Readonly<Record<TrackId, string>> = {
-  'track.keys': 'Grand Piano',
-  'track.guitar': 'Clean Guitar',
-  'track.bass': 'Finger Bass',
-  'track.strings': 'Warm Strings',
-  'track.drums': 'Standard Kit',
-  'track.winds': 'Ensemble Winds',
-};
 
 const Parameter = ({
   label,
@@ -64,7 +56,7 @@ export const TrackInspector = ({
         <button type="button" disabled>
           {candidateReady && trackId === 'track.keys'
             ? competitionCandidatePianoPatch.instrument.to
-            : instrumentLabel[trackId]}
+            : trackInstruments[trackId].label}
           <span>⌄</span>
         </button>
         <p>SoundFont preset</p>

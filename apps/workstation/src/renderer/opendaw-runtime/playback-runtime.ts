@@ -4,10 +4,12 @@ import {
   isTick,
   isTickRange,
   isTrackId,
+  isTrackSound,
   type PlaybackCompilation,
   type Tick,
   type TickRange,
   type TrackId,
+  type TrackSound,
 } from '../b-contracts/index.js';
 
 import type {
@@ -36,6 +38,9 @@ export interface PlaybackRuntimeEnginePort<Snapshot> {
   setLoop(range: TickRange | null): Promise<void>;
   setMute(trackId: TrackId, muted: boolean): Promise<void>;
   setSolo(trackId: TrackId, solo: boolean): Promise<void>;
+  previewSound(trackId: TrackId, sound: TrackSound): void;
+  auditionSound(trackId: TrackId, sound: TrackSound): Promise<void>;
+  stopAudition(): boolean;
   observePosition(listener: (tick: Tick) => void): Unsubscribe;
   dispose(): Promise<void>;
 }
@@ -154,6 +159,12 @@ const isPlaybackCommand = (command: PlaybackCommand): boolean => {
       return isTrackId(command.trackId) && typeof command.muted === 'boolean';
     case 'setSolo':
       return isTrackId(command.trackId) && typeof command.solo === 'boolean';
+    case 'previewSound':
+    case 'auditionSound':
+      return (
+        isTrackId(command.trackId) &&
+        isTrackSound(command.trackId, command.sound)
+      );
   }
 };
 
@@ -553,7 +564,8 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
           });
         case 'pause':
           return await this.#withActive(async () => {
-            if (this.#state.transport === 'paused') return UNCHANGED;
+            if (this.#state.transport === 'paused')
+              return this.#engine.stopAudition() ? APPLIED : UNCHANGED;
             await this.#engine.pause();
             this.#publish({
               ...this.#state,
@@ -563,13 +575,14 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
             return APPLIED;
           });
         case 'stop':
+          if (
+            this.#state.transport === 'stopped' &&
+            this.#state.positionTick === ZERO_TICK
+          ) {
+            if (this.#engine.stopAudition()) return APPLIED;
+            if (this.#activeEntry !== null) return UNCHANGED;
+          }
           return await this.#withActive(async () => {
-            if (
-              this.#state.transport === 'stopped' &&
-              this.#state.positionTick === ZERO_TICK
-            ) {
-              return UNCHANGED;
-            }
             await this.#engine.stop();
             this.#publish({
               ...this.#state,
@@ -611,6 +624,14 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
           return await this.#setMix('mute', command.trackId, command.muted);
         case 'setSolo':
           return await this.#setMix('solo', command.trackId, command.solo);
+        case 'previewSound':
+          return await this.#withActive(() => {
+            this.#engine.previewSound(command.trackId, command.sound);
+            return Promise.resolve(APPLIED);
+          });
+        case 'auditionSound':
+          await this.#engine.auditionSound(command.trackId, command.sound);
+          return APPLIED;
       }
     } catch {
       return this.#recordFailure(
@@ -804,6 +825,19 @@ class InMemoryEngine implements PlaybackRuntimeEnginePort<InMemoryEngineSnapshot
     else this.#soloTrackIds.delete(trackId);
     this.#soloRestored.add(trackId);
     return Promise.resolve();
+  }
+
+  previewSound(): void {
+    this.#assertConfigured();
+  }
+
+  auditionSound(): Promise<void> {
+    this.#assertRunning();
+    return Promise.resolve();
+  }
+
+  stopAudition(): boolean {
+    return false;
   }
 
   observePosition(listener: (tick: Tick) => void): Unsubscribe {

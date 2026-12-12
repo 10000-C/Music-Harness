@@ -75,6 +75,13 @@ const supervisor = createServiceSupervisor(
     : process.env.AGENT_MUSIC_FAKE_AGENT === '1'
       ? fakeAgentProductionCoreAdapter
       : productionAdapter,
+  {
+    // Spawning the 371 MB native codex.exe binary on Windows cold cache can
+    // block uv_spawn (CreateProcessW) for 4–8s while Windows Defender scans it.
+    readyTimeoutMs: 20_000,
+    heartbeatIntervalMs: 10_000,
+    heartbeatTimeoutMs: 10_000,
+  },
 );
 
 supervisor.subscribe((snapshot) => {

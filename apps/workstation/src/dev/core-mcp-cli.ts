@@ -1,16 +1,9 @@
 import type { McpRuntimeDescriptor } from '@agent-music/contracts';
-import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { CandidateCleanupManager } from '../core/candidate/candidate-cleanup.js';
-import { CandidateGitRepository } from '../core/candidate/candidate-repository.js';
-import { CandidateTransaction } from '../core/candidate/candidate-transaction.js';
-import { CompositionPipeline } from '../core/composition/index.js';
-import { MusicCoreMcpHttpServer } from '../core/mcp/music-core-mcp-server.js';
-import { MusicCoreToolHost } from '../core/mcp/music-core-tool-host.js';
-import { ProjectFoundation } from '../core/project/project-foundation.js';
+import { MusicCoreRuntime } from '../core/runtime/index.js';
 import {
   CORE_MCP_CLI_USAGE,
   TerminalGenerationPlanConfirmation,
@@ -52,22 +45,16 @@ class NodeCoreMcpCliTerminal implements CoreMcpCliTerminalPort {
 }
 
 const closeRuntimeResources = async (
-  server: MusicCoreMcpHttpServer | undefined,
-  project: ProjectFoundation,
+  runtime: MusicCoreRuntime | undefined,
   terminal: CoreMcpCliTerminalPort,
 ): Promise<void> => {
   const errors: unknown[] = [];
-  if (server !== undefined) {
+  if (runtime !== undefined) {
     try {
-      await server.stop();
+      await runtime.close();
     } catch (error) {
       errors.push(error);
     }
-  }
-  try {
-    await project.closeProject();
-  } catch (error) {
-    errors.push(error);
   }
   terminal.close();
 
@@ -88,41 +75,23 @@ export const runCoreMcpCli = async (
   options: CoreMcpCliOptions,
   terminal: CoreMcpCliTerminalPort,
 ): Promise<CoreMcpCliRuntime> => {
-  const project = new ProjectFoundation();
-  let server: MusicCoreMcpHttpServer | undefined;
+  const runtime = new MusicCoreRuntime({
+    runtimeDirectory: options.runtimeDirectory,
+    generationPlanConfirmation: new TerminalGenerationPlanConfirmation(
+      terminal,
+    ),
+    scopeExtensionConfirmation: new TerminalScopeExtensionConfirmation(
+      terminal,
+    ),
+  });
   try {
-    const opened = await project.openProject(options.projectPath);
+    const opened = await runtime.project.openProject(options.projectPath);
     if (opened.state !== 'ready') {
       throw new Error(
         'Project Current must be ready before starting the MCP server',
       );
     }
-    const repository = new CandidateGitRepository();
-    const transaction = new CandidateTransaction({
-      project,
-      composition: new CompositionPipeline(),
-      repository,
-      cleanup: new CandidateCleanupManager(repository),
-      createId: randomUUID,
-      now: () => new Date().toISOString(),
-    });
-    const toolHost = new MusicCoreToolHost({
-      agent: transaction,
-      control: transaction,
-      generationPlanConfirmation: new TerminalGenerationPlanConfirmation(
-        terminal,
-      ),
-      scopeExtensionConfirmation: new TerminalScopeExtensionConfirmation(
-        terminal,
-      ),
-    });
-    server = new MusicCoreMcpHttpServer({
-      resolveProjectId: () => opened.projectId,
-      runtimeDirectory: options.runtimeDirectory,
-      toolHost,
-      control: transaction,
-    });
-    const descriptor = await server.start();
+    const descriptor = await runtime.start();
     terminal.write(
       [
         '',
@@ -148,17 +117,12 @@ export const runCoreMcpCli = async (
           return;
         }
         closed = true;
-        await closeRuntimeResources(server, project, terminal);
+        await closeRuntimeResources(runtime, terminal);
       },
     };
   } catch (error) {
     try {
-      if (server !== undefined) {
-        await closeRuntimeResources(server, project, terminal);
-      } else {
-        await project.closeProject();
-        terminal.close();
-      }
+      await closeRuntimeResources(runtime, terminal);
     } catch (cleanupError) {
       throw new AggregateError(
         [error, cleanupError],

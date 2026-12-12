@@ -18,7 +18,8 @@ export const installAppLifecycle = (
     .catch(() => {
       app.quit();
     });
-  app.on('before-quit', (event) => {
+  // Keep both services alive if the user cancels the window's unsaved-draft prompt.
+  app.on('will-quit', (event) => {
     if (!stopping) {
       event.preventDefault();
       void shutdown().finally(() => {

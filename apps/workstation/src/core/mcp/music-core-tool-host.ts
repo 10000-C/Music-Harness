@@ -1,25 +1,34 @@
-import type {
-  OperationId,
-  OperationState,
-  OperationView,
-  PendingScopeExtensionView,
-  ProjectId,
-  TaskContextView,
-  TaskExecutionEnvelope,
-  TaskId,
-  TaskScope,
+import {
+  SOUND_PRESETS,
+  TRACK_IDS,
+  isTaskExecutionEnvelope,
+  isTrackSoundPatch,
+  type OperationId,
+  type OperationState,
+  type OperationView,
+  type PendingScopeExtensionView,
+  type ProjectId,
+  type TaskContextView,
+  type TaskExecutionEnvelope,
+  type TaskId,
+  type TaskScope,
 } from '@agent-music/contracts';
+import { z } from 'zod';
 
 import type { TrackReplacement } from '../composition/index.js';
-import {
-  CandidateError,
-  type CandidateAgentPort,
-  type CandidateControlPort,
+import { CandidateError } from '../candidate/candidate-error.js';
+import type {
+  CandidateAgentPort,
+  CandidateControlPort,
 } from '../candidate/index.js';
 
 export const P0_MCP_TOOL_NAMES = [
   'getTaskContext',
   'getScopedComposition',
+  'listSoundOptions',
+  'getTrackSound',
+  'updateTrackSound',
+  'updateTrackMix',
   'submitGenerationPlan',
   'requestScopeExtension',
   'getOperation',
@@ -59,11 +68,47 @@ interface MusicCoreToolHostDependencies {
   readonly now?: () => string;
 }
 
+export const envelopeSchema = z.object({
+  taskId: z.uuid(),
+  projectId: z.uuid(),
+  candidateId: z.uuid(),
+  baseRevision: z.string().min(1),
+  expectedScopeRevision: z.int().nonnegative(),
+});
+const trackIdSchema = z.enum(TRACK_IDS);
+const soundTarget = z.strictObject({
+  envelope: envelopeSchema.strict(),
+  trackId: trackIdSchema,
+});
+const control = z.int().min(0).max(127);
+export const soundToolSchemas = {
+  listSoundOptions: z.strictObject({ trackId: trackIdSchema.optional() }),
+  getTrackSound: soundTarget,
+  updateTrackSound: soundTarget
+    .extend({ presetId: z.string().optional(), brightness: control.optional() })
+    .refine(
+      ({ trackId, presetId, brightness }) =>
+        presetId === undefined
+          ? brightness !== undefined
+          : isTrackSoundPatch(trackId, { presetId }),
+      {
+        message:
+          'Provide a compatible presetId from listSoundOptions, brightness, or both',
+      },
+    ),
+  updateTrackMix: soundTarget
+    .extend({ volume: control.optional(), pan: control.optional() })
+    .refine(({ volume, pan }) => volume !== undefined || pan !== undefined, {
+      message: 'Provide volume, pan, or both',
+    }),
+};
+
 interface GenerationPlanInput {
   readonly operationId: OperationId;
   readonly projectId: ProjectId;
   readonly summary: string;
   readonly scope: TaskScope;
+  readonly soundOnly?: boolean;
 }
 
 interface ScopeExtensionInput {
@@ -161,6 +206,45 @@ export class MusicCoreToolHost {
           ? this.dependencies.agent.getScopedComposition(envelope)
           : this.dependencies.agent.getScopedComposition(envelope, targetScope);
       }
+      case 'listSoundOptions': {
+        const { trackId } = soundToolSchemas.listSoundOptions.parse(input);
+        const presets =
+          trackId === undefined
+            ? SOUND_PRESETS
+            : SOUND_PRESETS.filter(({ id }) =>
+                isTrackSoundPatch(trackId, { presetId: id }),
+              ).sort(
+                (a, b) =>
+                  Number(b.group === trackId) - Number(a.group === trackId),
+              );
+        return { presets };
+      }
+      case 'getTrackSound':
+      case 'updateTrackSound':
+      case 'updateTrackMix': {
+        const { envelope, trackId, ...patch } =
+          soundToolSchemas[name].parse(input);
+        if (!isTaskExecutionEnvelope(envelope)) {
+          throw new CandidateError(
+            'VALIDATION_FAILED',
+            'Invalid Task envelope',
+          );
+        }
+        if (name === 'getTrackSound') {
+          return this.dependencies.agent.getTrackSound({ envelope, trackId });
+        }
+        if (!isTrackSoundPatch(trackId, patch)) {
+          throw new CandidateError(
+            'VALIDATION_FAILED',
+            'Invalid track sound patch',
+          );
+        }
+        return this.dependencies.agent.updateTrackSound({
+          envelope,
+          trackId,
+          patch,
+        });
+      }
       case 'submitGenerationPlan':
         return this.submitGenerationPlan(input as GenerationPlanInput);
       case 'requestScopeExtension':
@@ -198,6 +282,7 @@ export class MusicCoreToolHost {
       projectId: input.projectId,
       summary: input.summary,
       scope: input.scope,
+      soundOnly: input.soundOnly ?? false,
     });
     const existing = this.operations.get(input.operationId);
     if (existing !== undefined) {
@@ -308,7 +393,11 @@ export class MusicCoreToolHost {
 
       record.phase = 'committing';
       const commit = this.dependencies.control
-        .startTask({ projectId: input.projectId, scope: input.scope })
+        .startTask({
+          projectId: input.projectId,
+          scope: input.scope,
+          ...(input.soundOnly === true ? { soundOnly: true } : {}),
+        })
         .then((task) => {
           record.task = task;
           record.state = 'succeeded';

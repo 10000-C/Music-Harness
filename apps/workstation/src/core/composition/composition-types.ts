@@ -75,6 +75,7 @@ export interface ValidationReport {
 }
 
 export interface CanonicalAbcCompilation {
+  readonly defaultLength: string;
   readonly canonicalAbc: string;
   readonly totalTicks: Tick;
   readonly tracks: readonly DomainTrack[];

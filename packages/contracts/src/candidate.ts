@@ -1,7 +1,10 @@
+import { isTrackSoundPatch, type TrackSoundPatch } from './sound.js';
 import type { OperationId } from './mcp.js';
 import {
   TRACK_IDS,
   isTaskScope,
+  isTrackId,
+  type TrackId,
   type CandidateId,
   type ProjectId,
   type TaskId,
@@ -17,7 +20,11 @@ export type ScopeExtensionRequestId = string & {
 export type CandidateState = 'active' | 'ready' | 'accepting' | 'stale';
 export type TaskState = 'editing' | 'validating';
 export type CandidateOperation =
-  'replaceScopedMusic' | 'updateMusicalProperties' | 'resizeComposition';
+  | 'replaceScopedMusic'
+  | 'updateMusicalProperties'
+  | 'resizeComposition'
+  | 'updateTrackSound'
+  | 'updateTrackMix';
 
 export interface TaskExecutionEnvelope {
   readonly taskId: TaskId;
@@ -117,7 +124,23 @@ interface CandidateCommandBase {
   readonly requestId: string;
 }
 
+export interface SoundEditSource {
+  readonly candidateId: CandidateId | null;
+  readonly revision: string;
+}
+export interface SoundEdit {
+  readonly trackId: TrackId;
+  readonly patch: TrackSoundPatch;
+}
+export type SaveSoundCommand = CandidateCommandBase & {
+  readonly type: 'candidate.saveSound';
+  readonly projectId: ProjectId;
+  readonly expected: SoundEditSource;
+  readonly edits: readonly SoundEdit[];
+};
+
 export type CandidateCommand =
+  | SaveSoundCommand
   | (CandidateCommandBase & {
       readonly type: 'candidate.startTask';
       readonly projectId: ProjectId;
@@ -224,6 +247,35 @@ export const isCandidateCommand = (
   }
 
   switch (value.type) {
+    case 'candidate.saveSound': {
+      const { expected, edits } = value;
+      if (
+        !isUuid(value.projectId) ||
+        !isRecord(expected) ||
+        Object.keys(expected).length !== 2 ||
+        !(expected.candidateId === null || isUuid(expected.candidateId)) ||
+        typeof expected.revision !== 'string' ||
+        expected.revision.trim() === '' ||
+        !Array.isArray(edits) ||
+        !edits.length ||
+        edits.length > TRACK_IDS.length ||
+        Object.keys(value).length !== 5
+      )
+        return false;
+      const seen = new Set<TrackId>();
+      for (const edit of edits) {
+        if (
+          !isRecord(edit) ||
+          Object.keys(edit).length !== 2 ||
+          !isTrackId(edit.trackId) ||
+          seen.has(edit.trackId) ||
+          !isTrackSoundPatch(edit.trackId, edit.patch)
+        )
+          return false;
+        seen.add(edit.trackId);
+      }
+      return true;
+    }
     case 'candidate.startTask':
       return isUuid(value.projectId) && isTaskScope(value.scope);
     case 'candidate.cancelTask':

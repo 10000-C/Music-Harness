@@ -1,25 +1,47 @@
 import { Sequencer, WorkletSynthesizer } from 'spessasynth_lib';
-import type { MIDIController } from 'spessasynth_core';
-import type {
-  PlaybackCompilation,
-  Tick,
-  TickRange,
-  TrackId,
+import {
+  MIDIControllers,
+  type BasicMIDI,
+  type MIDIController,
+} from 'spessasynth_core';
+import { parsePlaybackMidi } from './playback-midi.js';
+import {
+  DEFAULT_SOUND_CONFIG,
+  getSoundPreset,
+  sameTrackSound,
+  type PlaybackCompilation,
+  type Tick,
+  type TickRange,
+  type TrackId,
+  type TrackSound,
 } from '../b-contracts/index.js';
 import type { PlaybackRuntimeEnginePort } from './playback-runtime.js';
 import type { Unsubscribe } from './types.js';
 
 export interface SpessaSynthSnapshot {
   readonly compilation: PlaybackCompilation;
-  readonly midiBuffer: ArrayBuffer;
+  readonly midi: BasicMIDI;
   readonly channels: ReadonlyMap<TrackId, number>;
 }
 
 export interface SpessaSynthRuntimeAdapterOptions {
   readonly processorUrl: string;
-  readonly soundFontBuffer: ArrayBuffer;
+  readonly soundFontBuffer: ArrayBuffer | Promise<ArrayBuffer>;
   readonly audioContext?: AudioContext;
   readonly output?: AudioNode;
+}
+
+const soundControls = [
+  ['volume', MIDIControllers.mainVolume],
+  ['pan', MIDIControllers.pan],
+  ['brightness', MIDIControllers.brightness],
+] as const;
+
+interface Audition {
+  readonly trackId: TrackId;
+  readonly channel: number;
+  readonly timers: number[];
+  sound: TrackSound;
 }
 
 const copyBuffer = (buffer: ArrayBufferLike): ArrayBuffer =>
@@ -30,6 +52,8 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
   readonly #context: AudioContext;
   readonly #ownsContext: boolean;
   readonly #channels = new Map<TrackId, number>();
+  readonly #previews = new Map<TrackId, TrackSound>();
+  #audition: Audition | null = null;
   readonly #mutedTrackIds = new Set<TrackId>();
   readonly #soloTrackIds = new Set<TrackId>();
   readonly #listeners = new Set<(tick: Tick) => void>();
@@ -60,55 +84,62 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
         throw new Error('Invalid MIDI channel.');
       channels.set(track.trackId, track.channel);
     }
+    const midi = parsePlaybackMidi(
+      compilation.midiDocument.fileBytes,
+      compilation.totalTicks,
+    );
     await Promise.resolve();
     signal.throwIfAborted();
-    return {
-      compilation,
-      midiBuffer: Uint8Array.from(compilation.midiDocument.fileBytes).buffer,
-      channels,
-    };
+    return { compilation, midi, channels };
   }
 
   async loadSnapshot(snapshot: SpessaSynthSnapshot): Promise<void> {
     await this.#ensureEngine();
     const seq = this.#sequencer;
     if (seq === null) throw new Error('Sequencer unavailable.');
+    this.stopAudition();
     seq.pause();
-    seq.loadNewSongList([
-      { binary: copyBuffer(snapshot.midiBuffer), fileName: 'playback.mid' },
-    ]);
+    for (const channel of this.#channels.values()) {
+      this.#unlockSound(channel);
+      this.#synth?.midiChannels[channel]?.setSystemParameter('isMuted', false);
+    }
+    this.#previews.clear();
+    seq.loadNewSongList([snapshot.midi]);
     await seq.getMIDI();
     this.#assertLive();
     this.#channels.clear();
     for (const [trackId, channel] of snapshot.channels)
       this.#channels.set(trackId, channel);
     this.#activeCompilation = snapshot.compilation;
-    seq.currentTime = 0;
+    this.#seekSeconds(0);
     this.#applyEffectiveMutes();
   }
 
   async play(): Promise<void> {
     await this.#ensureEngine();
     await this.#context.resume();
+    this.stopAudition();
+    this.#restoreSounds();
     this.#sequencer?.play();
   }
 
   async pause(): Promise<void> {
     this.#assertLive();
+    this.stopAudition();
     this.#sequencer?.pause();
     await Promise.resolve();
   }
   async stop(): Promise<void> {
     this.#assertLive();
+    this.stopAudition();
     this.#sequencer?.pause();
     this.#synth?.stopAll(true);
-    if (this.#sequencer) this.#sequencer.currentTime = 0;
+    if (this.#activeCompilation) this.#seekSeconds(0);
     await Promise.resolve();
   }
   async seek(tick: Tick): Promise<void> {
     this.#assertLive();
-    if (this.#sequencer)
-      this.#sequencer.currentTime = this.#secondsAtTick(tick);
+    this.#seekSeconds(this.#secondsAtTick(tick));
     await Promise.resolve();
   }
   async setLoop(range: TickRange | null): Promise<void> {
@@ -119,7 +150,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
         range !== null &&
         this.#tickAtSeconds(this.#sequencer.currentTime) >= range.endTick
       )
-        this.#sequencer.currentTime = this.#secondsAtTick(range.startTick);
+        this.#seekSeconds(this.#secondsAtTick(range.startTick));
     }
     await Promise.resolve();
   }
@@ -140,6 +171,73 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     else this.#soloTrackIds.delete(trackId);
     this.#applyEffectiveMutes();
     await Promise.resolve();
+  }
+
+  previewSound(trackId: TrackId, sound: TrackSound): void {
+    const channel = this.#channel(trackId);
+    const previous = this.#previews.get(trackId);
+    const preview = !sameTrackSound(sound, this.#sourceSound(trackId));
+    if (preview) this.#previews.set(trackId, sound);
+    else this.#previews.delete(trackId);
+    this.#applySound(channel, sound, preview, preview ? previous : undefined);
+
+    const audition = this.#audition;
+    if (audition?.trackId === trackId) {
+      if (!preview || audition.sound.presetId !== sound.presetId)
+        this.stopAudition();
+      else {
+        this.#applySound(audition.channel, sound, false, audition.sound);
+        audition.sound = sound;
+      }
+    }
+  }
+
+  async auditionSound(trackId: TrackId, sound: TrackSound): Promise<void> {
+    await this.#ensureEngine();
+    await this.#context.resume();
+    this.#assertLive();
+    this.stopAudition();
+    const synth = this.#synth;
+    if (!synth) throw new Error('Synthesizer unavailable.');
+    // Never send a note-off (or a program change) to a sequenced part.
+    const occupied = new Set(this.#channels.values());
+    const channel = synth.midiChannels.findIndex(
+      (_, index) => index !== 9 && !occupied.has(index),
+    );
+    if (channel < 0) throw new Error('No channel available for audition.');
+    this.#applySound(channel, sound, false);
+    const preset = getSoundPreset(sound.presetId);
+    const notes = preset.drums
+      ? [36, 42, 38, 42]
+      : [preset.group === 'track.bass' ? 43 : 60];
+    const timers: number[] = [];
+    this.#audition = { trackId, channel, timers, sound };
+    notes.forEach((note, index) => {
+      const start = index * 160;
+      const playNote = (): void => {
+        synth.noteOn(channel, note, 88);
+      };
+      if (start === 0) playNote();
+      else timers.push(window.setTimeout(playNote, start));
+      timers.push(
+        window.setTimeout(
+          () => {
+            synth.noteOff(channel, note);
+          },
+          start + (preset.drums ? 100 : 550),
+        ),
+      );
+    });
+    timers.push(window.setTimeout(() => this.stopAudition(), 1000));
+  }
+
+  stopAudition(): boolean {
+    if (this.#audition === null) return false;
+    const { timers, channel } = this.#audition;
+    this.#audition = null;
+    for (const timer of timers) window.clearTimeout(timer);
+    this.#synth?.controllerChange(channel, MIDIControllers.allSoundOff, 0);
+    return true;
   }
 
   setProgram(trackId: TrackId, program: number): void {
@@ -174,9 +272,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
           this.#tickAtSeconds(this.#sequencer.currentTime) >=
             this.#loopRange.endTick
         ) {
-          this.#sequencer.currentTime = this.#secondsAtTick(
-            this.#loopRange.startTick,
-          );
+          this.#seekSeconds(this.#secondsAtTick(this.#loopRange.startTick));
         }
         for (const callback of [...this.#listeners])
           callback(this.#tickAtSeconds(this.#sequencer.currentTime));
@@ -196,6 +292,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     if (this.#timer !== null) window.clearInterval(this.#timer);
     this.#timer = null;
     this.#listeners.clear();
+    this.stopAudition();
     this.#sequencer?.pause();
     this.#synth?.stopAll(true);
     this.#synth?.destroy();
@@ -206,6 +303,61 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     if (initialization !== null) await Promise.allSettled([initialization]);
     if (this.#ownsContext && this.#context.state !== 'closed')
       await this.#context.close();
+  }
+
+  #seekSeconds(seconds: number): void {
+    this.stopAudition();
+    if (this.#sequencer) this.#sequencer.currentTime = seconds;
+    this.#restoreSounds();
+  }
+
+  #sourceSound(trackId: TrackId): TrackSound {
+    return (this.#activeCompilation?.soundConfig ?? DEFAULT_SOUND_CONFIG)
+      .tracks[trackId];
+  }
+
+  #restoreSounds(): void {
+    for (const [trackId, channel] of this.#channels) {
+      const preview = this.#previews.get(trackId);
+      this.#applySound(
+        channel,
+        preview ?? this.#sourceSound(trackId),
+        preview !== undefined,
+      );
+    }
+  }
+
+  #unlockSound(channel: number): void {
+    const part = this.#synth?.midiChannels[channel];
+    part?.setSystemParameter('presetLock', false);
+    for (const [, controller] of soundControls)
+      part?.lockController(controller, false);
+  }
+
+  // The sequencer can replay tick-zero setup after a seek. Only drafts own
+  // these locks; release them before restoring the source or loading another.
+  #applySound(
+    channel: number,
+    sound: TrackSound,
+    lock: boolean,
+    previous?: TrackSound,
+  ): void {
+    const synth = this.#synth;
+    const part = synth?.midiChannels[channel];
+    if (!synth || !part) throw new Error('Synthesizer channel unavailable.');
+    if (previous?.presetId !== sound.presetId) {
+      const preset = getSoundPreset(sound.presetId);
+      part.setSystemParameter('presetLock', false);
+      part.setDrums(preset.drums);
+      synth.programChange(channel, preset.program);
+      if (lock) part.setSystemParameter('presetLock', true);
+    }
+    for (const [key, controller] of soundControls) {
+      if (previous?.[key] === sound[key]) continue;
+      part.lockController(controller, false);
+      synth.controllerChange(channel, controller, sound[key]);
+      if (lock) part.lockController(controller, true);
+    }
   }
 
   #channel(trackId: TrackId): number {
@@ -229,14 +381,17 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
   async #initialize(): Promise<void> {
     let synth: WorkletSynthesizer | null = null;
     try {
-      await this.#context.audioWorklet.addModule(this.#options.processorUrl);
+      const [soundFont] = await Promise.all([
+        this.#options.soundFontBuffer,
+        this.#context.audioWorklet.addModule(this.#options.processorUrl),
+      ]);
       this.#assertLive();
       synth = new WorkletSynthesizer(this.#context, {
         eventsEnabled: true,
         oneOutput: false,
       });
       await synth.soundBankManager.addSoundBank(
-        copyBuffer(this.#options.soundFontBuffer),
+        copyBuffer(soundFont),
         'workstation',
       );
       await synth.isReady;

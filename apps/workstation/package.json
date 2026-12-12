@@ -4,18 +4,22 @@
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
+  "exports": {
+    "./core-runtime": "./src/core/runtime/index.ts",
+    "./desktop-api": "./src/shared/desktop-api.ts"
+  },
   "scripts": {
     "dev": "cross-env AGENT_MUSIC_FAKE_SERVICES=1 AGENT_MUSIC_INCLUDE_FAKE_SERVICES=1 electron-vite dev",
     "dev:real": "electron-vite dev",
     "dev:renderer": "vite src/renderer --config renderer.vite.config.ts",
     "build": "electron-vite build",
+    "verify:ui": "node scripts/visual-verify.mjs",
     "typecheck": "tsc --project tsconfig.json && tsc --project tsconfig.renderer.json",
     "test": "vitest run --config vitest.config.ts",
     "build:smoke": "cross-env AGENT_MUSIC_INCLUDE_FAKE_SERVICES=1 electron-vite build",
     "smoke:shell": "pnpm build:smoke && vitest run tests/desktop-shell.smoke.test.ts --config vitest.smoke.config.ts",
     "smoke:real": "pnpm build:smoke && vitest run tests/real-services.smoke.test.ts --config vitest.smoke.config.ts",
     "smoke:spessasynth": "pnpm build:smoke && vitest run tests/spessasynth.smoke.test.ts --config vitest.smoke.config.ts",
-
     "pack": "pnpm build && electron-builder --dir",
     "dist": "pnpm build && electron-builder --win"
   },

@@ -2,12 +2,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  Agent,
-  Model,
-  type BaseModelConfig,
-  type ModelStreamEvent,
-} from '@strands-agents/sdk';
 import type {
   AgentEvent,
   AgentExecutionId,
@@ -18,11 +12,7 @@ import type {
 } from '@agent-music/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createStrandsSession,
-  readStrandsConversation,
-  SessionRegistry,
-} from '../session/index.js';
+import { CodexSessions, SessionRegistry } from '../session/index.js';
 import {
   AgentWorkflow,
   type AgentRuntimeFactoryPort,
@@ -38,26 +28,6 @@ const taskId = '44444444-4444-4444-8444-444444444444' as TaskId;
 const candidateId = '55555555-5555-4555-8555-555555555555' as CandidateId;
 const tempDirectories: string[] = [];
 
-class NoopModel extends Model {
-  private config: BaseModelConfig = { modelId: 'service-integration-test' };
-
-  public override updateConfig(modelConfig: BaseModelConfig): void {
-    this.config = { ...this.config, ...modelConfig };
-  }
-
-  public override getConfig(): BaseModelConfig {
-    return this.config;
-  }
-
-  public override async *stream(): AsyncIterable<ModelStreamEvent> {
-    await Promise.resolve();
-    const events: readonly ModelStreamEvent[] = [];
-    for (const event of events) {
-      yield event;
-    }
-  }
-}
-
 const makeRoot = async (): Promise<string> => {
   const directory = await mkdtemp(join(tmpdir(), 'agent-service-integration-'));
   tempDirectories.push(directory);
@@ -66,7 +36,7 @@ const makeRoot = async (): Promise<string> => {
 
 const cancellableRuntime = (): AgentRuntimePort => ({
   stream: async function* (_text, signal) {
-    const events: readonly unknown[] = [];
+    const events: readonly never[] = [];
     for (const event of events) {
       yield event;
     }
@@ -95,7 +65,7 @@ afterEach(async () => {
 });
 
 describe('AgentService lifecycle integration', () => {
-  it('rolls back an Active Task on service shutdown while preserving Strands Session history', async () => {
+  it('rolls back an Active Task on service shutdown while preserving Codex Session history', async () => {
     const root = await makeRoot();
     const storageRoot = join(root, 'sessions');
     const sessions = new SessionRegistry({
@@ -105,25 +75,15 @@ describe('AgentService lifecycle integration', () => {
     });
     await sessions.create(projectId);
 
-    const resources = createStrandsSession(sessionId, storageRoot);
-    const persistedAgent = new Agent({
-      model: new NoopModel(),
-      messages: [
-        { role: 'user', content: [{ text: 'Keep this conversation.' }] },
-        {
-          role: 'assistant',
-          content: [{ text: 'It will survive execution cleanup.' }],
-        },
-      ],
-      sessionManager: resources.sessionManager,
-      storage: resources.storage,
-      contextManager: 'auto',
-      printer: false,
+    const history = new CodexSessions(storageRoot);
+    await history.bind(sessionId, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    await history.append(sessionId, {
+      role: 'user',
+      text: 'Keep this conversation.',
     });
-    await persistedAgent.initialize();
-    await resources.sessionManager.saveSnapshot({
-      target: persistedAgent,
-      isLatest: true,
+    await history.append(sessionId, {
+      role: 'assistant',
+      text: 'It will survive execution cleanup.',
     });
 
     const runtimeFactory: AgentRuntimeFactoryPort = {
@@ -177,7 +137,8 @@ describe('AgentService lifecycle integration', () => {
     const service = new AgentService({
       sessions,
       workflow,
-      readConversation: (id) => readStrandsConversation(id, storageRoot),
+      readConversation: (id) =>
+        history.read(id).then((record) => record.messages),
     });
     const events: AgentEvent[] = [];
 
@@ -207,7 +168,7 @@ describe('AgentService lifecycle integration', () => {
     });
     expect(events.at(-1)?.type).toBe('agent.executionCancelled');
     await expect(
-      readStrandsConversation(sessionId, storageRoot),
+      history.read(sessionId).then((record) => record.messages),
     ).resolves.toEqual([
       { role: 'user', text: 'Keep this conversation.' },
       {

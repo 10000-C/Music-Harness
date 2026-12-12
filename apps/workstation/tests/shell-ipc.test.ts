@@ -18,6 +18,7 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog, showSaveDialog },
 }));
 
+import { ipcMain } from 'electron';
 import { channels, registerShellIpc } from '../src/main/register-shell-ipc.js';
 import {
   chooseExportPath,
@@ -31,7 +32,12 @@ import {
 
 const window = {
   isDestroyed: vi.fn(() => false),
-  webContents: { isDestroyed: vi.fn(() => false), send: vi.fn() },
+  webContents: {
+    isDestroyed: vi.fn(() => false),
+    send: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+  },
 };
 let snapshotListener: ((snapshot: unknown) => void) | undefined;
 let agentEventListener: ((event: unknown) => void) | undefined;
@@ -69,6 +75,7 @@ const supervisor = {
     candidateEventListener = listener;
     return vi.fn();
   }),
+  prepareCurrentExport: vi.fn().mockRejectedValue(new Error('unavailable')),
   readCurrentPlayback: vi.fn(),
   readPlaybackSnapshot: vi.fn(),
   getActiveProjectId: vi.fn(() => null),
@@ -96,6 +103,21 @@ describe('shell Main IPC and dialogs', () => {
     registerShellIpc(window as never, supervisor);
   });
 
+  it('unregisters handlers after the native window has been destroyed', () => {
+    let destroyed = false;
+    const nativeWindow = {
+      isDestroyed: () => destroyed,
+      get webContents() {
+        if (destroyed) throw new Error('Object has been destroyed');
+        return window.webContents;
+      },
+    };
+    const cleanup = registerShellIpc(nativeWindow as never, supervisor);
+    destroyed = true;
+    expect(cleanup).not.toThrow();
+    expect(ipcMain.removeHandler).toHaveBeenCalledWith(channels.agent);
+  });
+
   it('registers the Main request handlers and rejects an invalid restart before the supervisor', async () => {
     expect([...handlers.keys()].sort()).toEqual(
       [
@@ -112,6 +134,7 @@ describe('shell Main IPC and dialogs', () => {
         channels.project,
         channels.projectSwitch,
         channels.restart,
+        channels.codexAccount,
         channels.settingsRead,
         channels.settingsWrite,
         channels.snapshot,
@@ -243,11 +266,11 @@ describe('shell Main IPC and dialogs', () => {
     expect(showSaveDialog).not.toHaveBeenCalled();
   });
 
-  it('keeps export preparation unavailable until A5 is connected and validates file writes', async () => {
+  it('reports unavailable export preparation and validates file writes', async () => {
     await expect(invoke(channels.exportPrepare)).resolves.toEqual({
       ok: false,
       code: 'A5_UNAVAILABLE',
-      userMessage: 'Current export preparation is not ready yet.',
+      userMessage: 'Current export preparation is unavailable. Try again.',
     });
     await expect(
       invoke(channels.exportWrite, { type: 'export.writeFile' }),

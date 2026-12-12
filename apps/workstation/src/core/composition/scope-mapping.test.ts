@@ -82,6 +82,24 @@ describe('Scope Mapping cache', () => {
     });
   });
 
+  it('reports the actual unit length and bar size for non-quarter-note material', () => {
+    const source = composition('z6 | z6 |')
+      .replace('M:4/4', 'M:6/8')
+      .replace('L:1/4', 'L:1/8');
+    const result = compileComposition(canonicalizeExternalAbc(source));
+    const scoped = getScopedComposition(result, {
+      type: 'timeRange',
+      trackIds: ['track.keys'],
+      startTick: tick(2880),
+      endTick: tick(5760),
+    });
+    expect(scoped.context).toMatchObject({
+      ppq: 960,
+      defaultLength: '1/8',
+      ticksPerMeasure: 2880,
+    });
+  });
+
   it('binds a velocity directive to the same Scope span as its note', () => {
     const source = canonicalizeExternalAbc(
       composition('[I:MIDI vol 52]C D E F |'),

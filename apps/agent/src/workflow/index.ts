@@ -10,3 +10,8 @@ export {
   type StartAgentExecutionInput,
   type TaskRollbackPort,
 } from './agent-workflow.js';
+export type {
+  AgentDiagnosticEvent,
+  AgentDiagnostics,
+  DiagnosticExecution,
+} from '../diagnostics/index.js';

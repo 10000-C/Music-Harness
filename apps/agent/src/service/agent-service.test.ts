@@ -59,6 +59,9 @@ const makeWorkflow = () => {
   const cancelCurrentExecution = vi
     .fn<AgentServiceWorkflowPort['cancelCurrentExecution']>()
     .mockResolvedValue(undefined);
+  const waitForIdle = vi
+    .fn<AgentServiceWorkflowPort['waitForIdle']>()
+    .mockResolvedValue(undefined);
   const shutdown = vi
     .fn<AgentServiceWorkflowPort['shutdown']>()
     .mockResolvedValue(undefined);
@@ -67,6 +70,7 @@ const makeWorkflow = () => {
     hasActiveTask,
     startExecution,
     cancelCurrentExecution,
+    waitForIdle,
     shutdown,
   };
   return {
@@ -75,6 +79,7 @@ const makeWorkflow = () => {
     hasActiveTask,
     startExecution,
     cancelCurrentExecution,
+    waitForIdle,
     shutdown,
   };
 };

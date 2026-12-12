@@ -102,7 +102,14 @@ interface AgentEventBase {
   readonly executionId: AgentExecutionId;
 }
 
+export interface AgentToolActivity {
+  readonly callId: string;
+  readonly toolName: string;
+  readonly status: 'running' | 'succeeded' | 'failed';
+}
+
 export type AgentEvent =
+  | (AgentEventBase & AgentToolActivity & { readonly type: 'agent.toolStatus' })
   | (AgentEventBase & {
       readonly type: 'agent.textDelta';
       readonly text: string;
@@ -118,6 +125,11 @@ export type AgentEvent =
   | (AgentEventBase & {
       readonly type: 'agent.executionCancelled';
     });
+
+export const isTerminalAgentEvent = (event: AgentEvent): boolean =>
+  event.type === 'agent.executionCompleted' ||
+  event.type === 'agent.executionFailed' ||
+  event.type === 'agent.executionCancelled';
 
 export type AgentProcessCommand =
   | {
@@ -327,6 +339,23 @@ export const isAgentEvent = (value: unknown): value is AgentEvent => {
   }
 
   switch (value.type) {
+    case 'agent.toolStatus':
+      return (
+        hasOnlyAllowedKeys(value, [
+          'type',
+          'projectId',
+          'sessionId',
+          'executionId',
+          'callId',
+          'toolName',
+          'status',
+        ]) &&
+        isNonEmptyString(value.callId) &&
+        isNonEmptyString(value.toolName) &&
+        (value.status === 'running' ||
+          value.status === 'succeeded' ||
+          value.status === 'failed')
+      );
     case 'agent.textDelta':
       return (
         hasOnlyAllowedKeys(value, [

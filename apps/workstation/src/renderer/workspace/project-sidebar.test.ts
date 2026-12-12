@@ -128,6 +128,6 @@ describe('ProjectSidebar presentation', () => {
     expect(html).toContain('Settings');
     expect(html).toContain('workspace-settings-trigger');
     expect(html).toContain('workspace-settings-trigger__status--missing');
-    expect(html).toContain('API Key required');
+    expect(html).toContain('Select provider');
   });
 });

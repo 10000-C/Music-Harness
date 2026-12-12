@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { isAgentSettings } from '../shared/settings-bridge.js';
+import {
+  isAgentSettings,
+  isProviderSettings,
+  isCodexAccountAction,
+  isCodexAccountResult,
+} from '../shared/settings-bridge.js';
 import { isServiceKind } from '../shared/service-lifecycle.js';
 import { isProjectId } from '../shared/candidate-bridge.js';
 import { isPlaybackSnapshotSource } from '../shared/playback-bridge.js';
@@ -302,9 +307,20 @@ const bridge = {
           userMessage: 'The desktop export writer is unavailable. Try again.',
         };
   },
+  async codexAccount(action) {
+    if (!isCodexAccountAction(action))
+      return { status: 'error' as const, message: 'Invalid account action.' };
+    const value = await invoke(shellIpcChannels.codexAccount, action);
+    return isCodexAccountResult(value)
+      ? value
+      : {
+          status: 'error' as const,
+          message: 'The Codex account service is unavailable.',
+        };
+  },
   async readSettings() {
     const value = await invoke(shellIpcChannels.settingsRead);
-    return isAgentSettings(value) ? value : null;
+    return isProviderSettings(value) ? value : null;
   },
   async writeSettings(settings: unknown) {
     if (!isAgentSettings(settings))

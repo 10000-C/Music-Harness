@@ -1,5 +1,7 @@
 import {
+  DEFAULT_SOUND_CONFIG,
   TRACK_IDS,
+  patchTrackSound,
   type CandidateId,
   type PlaybackCompilation,
   type Tick,
@@ -11,6 +13,9 @@ import {
   compileComposition,
 } from '../src/core/composition/index.js';
 
+import { createInitialComposition } from '../src/core/project/initial-composition.js';
+import { BasicMIDI } from 'spessasynth_core';
+
 const mock = vi.hoisted(() => ({
   synths: [] as unknown[],
   sequencers: [] as unknown[],
@@ -20,7 +25,10 @@ const mock = vi.hoisted(() => ({
 interface SynthState {
   readonly midiChannels: readonly {
     readonly parameters: Map<string, boolean | number>;
+    readonly locked: Set<number>;
   }[];
+  readonly noteOns: [number, number, number][];
+  readonly noteOffs: [number, number][];
   readonly programChanges: [number, number][];
   readonly controllerChanges: [number, number, number][];
   readonly connected: AudioNode[];
@@ -28,12 +36,23 @@ interface SynthState {
 }
 
 interface SequencerState {
+  readonly loaded: BasicMIDI[];
   currentTime: number;
 }
 
 vi.mock('spessasynth_lib', () => {
   class MockChannel {
     readonly parameters = new Map<string, boolean | number>();
+    readonly locked = new Set<number>();
+
+    lockController(controller: number, locked: boolean): void {
+      if (locked) this.locked.add(controller);
+      else this.locked.delete(controller);
+    }
+
+    setDrums(drums: boolean): void {
+      this.parameters.set('drums', drums);
+    }
 
     setSystemParameter(name: string, value: boolean | number): void {
       this.parameters.set(name, value);
@@ -61,12 +80,23 @@ vi.mock('spessasynth_lib', () => {
       this.connected.push(output);
     }
 
+    readonly noteOns: [number, number, number][] = [];
+    readonly noteOffs: [number, number][] = [];
+    noteOn(channel: number, note: number, velocity: number): void {
+      this.noteOns.push([channel, note, velocity]);
+    }
+    noteOff(channel: number, note: number): void {
+      this.noteOffs.push([channel, note]);
+    }
+
     programChange(channel: number, program: number): void {
-      this.programChanges.push([channel, program]);
+      if (!this.midiChannels[channel]?.parameters.get('presetLock'))
+        this.programChanges.push([channel, program]);
     }
 
     controllerChange(channel: number, controller: number, value: number): void {
-      this.controllerChanges.push([channel, controller, value]);
+      if (!this.midiChannels[channel]?.locked.has(controller))
+        this.controllerChanges.push([channel, controller, value]);
     }
 
     stopAll(): void {}
@@ -79,15 +109,20 @@ vi.mock('spessasynth_lib', () => {
   class Sequencer {
     currentTime = 0;
     playing = false;
-    readonly loaded: ArrayBuffer[] = [];
+    readonly loaded: BasicMIDI[] = [];
 
     constructor() {
       mock.sequencers.push(this);
     }
 
-    loadNewSongList(songs: readonly { binary: ArrayBuffer }[]): void {
+    loadNewSongList(
+      songs: readonly (BasicMIDI | { binary: ArrayBuffer })[],
+    ): void {
       const song = songs[0];
-      if (song !== undefined) this.loaded.push(song.binary);
+      if (song !== undefined)
+        this.loaded.push(
+          'binary' in song ? BasicMIDI.fromArrayBuffer(song.binary) : song,
+        );
     }
 
     async getMIDI(): Promise<void> {}
@@ -109,6 +144,7 @@ import {
   type SpessaSynthSnapshot,
 } from '../src/renderer/opendaw-runtime/spessasynth-runtime-adapter.js';
 import { createPlaybackRuntime } from '../src/renderer/opendaw-runtime/playback-runtime.js';
+import { SourceAwarePlaybackSession } from '../src/renderer/opendaw-runtime/source-aware-playback-session.js';
 
 const tick = (value: number): Tick => value as Tick;
 
@@ -190,6 +226,24 @@ afterEach(() => {
 });
 
 describe('SpessaSynthRuntimeAdapter', () => {
+  it('loads a one-bar silent Current with a finite duration without adding notes', async () => {
+    const adapter = createAdapter();
+    const empty = compileComposition(createInitialComposition()).playback;
+    const bytes = Array.from(empty.midiDocument.fileBytes);
+    await adapter.loadSnapshot(await build(adapter, empty));
+    const song = sequencerAt(0)?.loaded[0];
+    expect(song?.duration).toBe(2);
+    expect(song?.firstNoteOn).toBe(0);
+    expect(song?.loop).toMatchObject({ start: 0, end: 3840 });
+    expect(
+      song?.tracks
+        .flatMap((track) => track.events)
+        .filter((event) => (event.statusByte & 0xf0) === 0x90),
+    ).toEqual([]);
+    expect(Array.from(empty.midiDocument.fileBytes)).toEqual(bytes);
+    await adapter.dispose();
+  });
+
   it('keeps track/channel routing inside each snapshot and isolates track controls', async () => {
     const context = new MockAudioContext();
     const adapter = createAdapter(context);
@@ -203,11 +257,199 @@ describe('SpessaSynthRuntimeAdapter', () => {
 
     const synth = synthAt(0);
     expect(synth?.connected).toEqual([context.destination]);
-    expect(synth?.programChanges).toEqual([[5, 17]]);
+    expect(synth?.programChanges.at(-1)).toEqual([5, 17]);
     expect(synth?.midiChannels[2]?.parameters.get('gain')).toBe(0.4);
     expect(synth?.midiChannels[2]?.parameters.get('pan')).toBe(-0.25);
-    expect(synth?.controllerChanges).toEqual([[3, 74, 81]]);
+    expect(synth?.controllerChanges.at(-1)).toEqual([3, 74, 81]);
     await adapter.dispose();
+  });
+
+  it('previews a draft live, preserves it across transport resets, and releases it on cancel or source change', async () => {
+    const runtime = createPlaybackRuntime(createAdapter());
+    const current = { kind: 'current', revision: 'original' } as const;
+    const candidate = {
+      kind: 'candidate',
+      revision: 'edited',
+      candidateId: 'candidate.sound' as CandidateId,
+    } as const;
+    const trackId = 'track.guitar';
+    const original = { ...compilation() };
+    delete original.soundConfig;
+    await runtime.syncSource(current, original);
+    await runtime.syncSource(candidate, {
+      ...original,
+      soundConfig: patchTrackSound(DEFAULT_SOUND_CONFIG, trackId, {
+        presetId: 'steel-guitar',
+        volume: 90,
+        pan: 32,
+        brightness: 55,
+      }),
+    });
+    await runtime.activateSource(current);
+    await runtime.send({ type: 'play' });
+    const synth = synthAt(0);
+    const part = synth?.midiChannels[1];
+    const sequencer = sequencerAt(0);
+    const guitarState = () => ({
+      program: synth?.programChanges.filter(([ch]) => ch === 1).at(-1)?.[1],
+      controls: synth?.controllerChanges.filter(([ch]) => ch === 1).slice(-3),
+      locked: part?.parameters.get('presetLock'),
+      controllers: part?.locked,
+    });
+    const clean = {
+      program: 27,
+      controls: [
+        [1, 7, 100],
+        [1, 10, 64],
+        [1, 74, 64],
+      ],
+      locked: false,
+      controllers: new Set(),
+    };
+    expect(guitarState()).toEqual(clean);
+    const sound = {
+      presetId: 'nylon-guitar',
+      volume: 80,
+      pan: 12,
+      brightness: 44,
+    };
+    const command = { type: 'previewSound', trackId, sound } as const;
+    const state = runtime.getSnapshot();
+    if (sequencer) sequencer.currentTime = 0.25;
+    await expect(runtime.send(command)).resolves.toEqual({ status: 'applied' });
+    const draft = {
+      program: 24,
+      controls: [
+        [1, 7, 80],
+        [1, 10, 12],
+        [1, 74, 44],
+      ],
+      locked: true,
+      controllers: new Set([7, 10, 74]),
+    };
+    expect(guitarState()).toEqual(draft);
+    const programs = synth?.programChanges.length;
+    await runtime.send({ ...command, sound: { ...sound, volume: 71 } });
+    expect(synth?.controllerChanges.at(-1)).toEqual([1, 7, 71]);
+    await runtime.send(command);
+    expect(synth?.programChanges).toHaveLength(programs ?? 0);
+    expect(runtime.getSnapshot()).toBe(state);
+    expect(sequencer).toMatchObject({ currentTime: 0.25, playing: true });
+    expect(sequencer?.loaded).toHaveLength(1);
+
+    await runtime.send({ type: 'pause' });
+    await runtime.send({ type: 'seek', tick: tick(100) });
+    expect(guitarState()).toEqual(draft);
+    await runtime.send({ type: 'play' });
+    expect(guitarState()).toEqual(draft);
+    await runtime.send({
+      type: 'setLoop',
+      range: { startTick: tick(0), endTick: tick(960) },
+    });
+    if (sequencer) sequencer.currentTime = 0.6;
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sequencer?.currentTime).toBe(0);
+    expect(guitarState()).toEqual(draft);
+    await runtime.send({
+      ...command,
+      sound: DEFAULT_SOUND_CONFIG.tracks[trackId],
+    });
+    expect(guitarState()).toEqual(clean);
+    await runtime.send(command);
+    await runtime.activateSource(candidate);
+    expect(guitarState()).toEqual({
+      ...clean,
+      program: 25,
+      controls: [
+        [1, 7, 90],
+        [1, 10, 32],
+        [1, 74, 55],
+      ],
+    });
+    await runtime.activateSource(current);
+    expect(guitarState()).toEqual(clean);
+    await runtime.dispose();
+  });
+
+  it('auditions without a loaded song and stops the example even when transport was already stopped', async () => {
+    const context = new MockAudioContext();
+    const runtime = new SourceAwarePlaybackSession(() =>
+      createPlaybackRuntime(createAdapter(context)),
+    );
+    const trackId = 'track.bass';
+    await expect(
+      runtime.send({
+        type: 'auditionSound',
+        trackId,
+        sound: DEFAULT_SOUND_CONFIG.tracks[trackId],
+      }),
+    ).resolves.toEqual({ status: 'applied' });
+    expect(context.state).toBe('running');
+    expect(synthAt(0)?.noteOns).toEqual([[0, 43, 88]]);
+    expect(runtime.getSnapshot()).toMatchObject({
+      activeSource: null,
+      transport: 'stopped',
+    });
+    await expect(runtime.send({ type: 'stop' })).resolves.toEqual({
+      status: 'applied',
+    });
+    expect(synthAt(0)?.controllerChanges.at(-1)).toEqual([0, 120, 0]);
+    await runtime.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('auditions kits on an unused channel in an empty project, and cleans up on replay, stop and disposal', async () => {
+    const runtime = createPlaybackRuntime(createAdapter());
+    const current = { kind: 'current', revision: 'empty' } as const;
+    await runtime.syncSource(
+      current,
+      compileComposition(createInitialComposition()).playback,
+    );
+    await runtime.activateSource(current);
+    const state = runtime.getSnapshot();
+    const kit = {
+      type: 'auditionSound',
+      trackId: 'track.drums',
+      sound: {
+        ...DEFAULT_SOUND_CONFIG.tracks['track.drums'],
+        presetId: 'brush-kit',
+      },
+    } as const;
+    const synth = synthAt(0);
+    await runtime.send(kit);
+    expect(synth?.programChanges.at(-1)).toEqual([5, 40]);
+    expect(synth?.midiChannels[5]?.parameters.get('drums')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(synth?.noteOffs).toEqual([
+      [5, 36],
+      [5, 42],
+      [5, 38],
+      [5, 42],
+    ]);
+    expect(synth?.controllerChanges.at(-1)).toEqual([5, 120, 0]);
+    expect(runtime.getSnapshot()).toBe(state);
+    await runtime.send({ type: 'play' });
+    await runtime.send(kit);
+    await runtime.send({
+      type: 'auditionSound',
+      trackId: 'track.keys',
+      sound: DEFAULT_SOUND_CONFIG.tracks['track.keys'],
+    });
+    expect(synth?.midiChannels[5]?.parameters.get('drums')).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(synth?.noteOns.slice(4)).toEqual([
+      [5, 36, 88],
+      [5, 60, 88],
+    ]);
+    expect(synth?.noteOffs.at(-1)).toEqual([5, 60]);
+    expect(sequencerAt(0)).toMatchObject({ playing: true });
+    await runtime.send(kit);
+    await runtime.send({ type: 'stop' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(synth?.noteOns).toHaveLength(7);
+    await runtime.send(kit);
+    await runtime.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('composes mute and multiple solo states without cross-track resets', async () => {
@@ -266,7 +508,7 @@ describe('SpessaSynthRuntimeAdapter', () => {
     const latest = await build(adapter, compilation([4, 3, 2, 1, 0, 9]));
     await adapter.loadSnapshot(latest);
     adapter.setProgram('track.drums', 9);
-    expect(synthAt(0)?.programChanges).toEqual([[4, 9]]);
+    expect(synthAt(0)?.programChanges.at(-1)).toEqual([4, 9]);
     await adapter.dispose();
   });
 
@@ -304,7 +546,7 @@ describe('SpessaSynthRuntimeAdapter', () => {
 
     expect(runtime.getSnapshot().activeSource).toEqual(candidate);
     adapter.setProgram('track.drums', 23);
-    expect(synthAt(0)?.programChanges).toEqual([[12, 23]]);
+    expect(synthAt(0)?.programChanges.at(-1)).toEqual([12, 23]);
     await runtime.dispose();
   });
 

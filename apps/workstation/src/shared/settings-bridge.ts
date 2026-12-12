@@ -1,18 +1,41 @@
-export interface AgentSettings {
-  readonly provider: 'openai' | 'custom';
-  readonly baseUrl: string;
-  readonly apiKey: string;
-  readonly model: string;
-}
+import { z } from 'zod';
 
-export const isAgentSettings = (value: unknown): value is AgentSettings => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const v = value as Record<string, unknown>;
-  if (v.provider !== 'openai' && v.provider !== 'custom') return false;
-  if (typeof v.baseUrl !== 'string' || v.baseUrl.trim() === '') return false;
-  if (typeof v.apiKey !== 'string') return false;
-  if (typeof v.model !== 'string' || v.model.trim() === '') return false;
-  return true;
-};
+const api = z.object({
+  baseUrl: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+});
+const local = api.extend({ engine: z.enum(['ollama', 'lmstudio']) });
+const write = z.discriminatedUnion('provider', [
+  z.strictObject({ provider: z.literal('codex') }),
+  api
+    .extend({ provider: z.enum(['custom', 'openai']), apiKey: z.string() })
+    .strict(),
+  local.extend({ provider: z.literal('local') }).strict(),
+]);
+
+// Saved keys never cross back into the renderer. An empty key on write means reuse at the same endpoint.
+const snapshot = z.strictObject({
+  provider: z.enum(['codex', 'custom', 'local']),
+  custom: api.strict().optional(),
+  local: local.strict().optional(),
+});
+export type AgentSettings = z.infer<typeof write>;
+export type ProviderSettings = z.infer<typeof snapshot>;
+export const isAgentSettings = (value: unknown): value is AgentSettings =>
+  write.safeParse(value).success;
+export const isProviderSettings = (value: unknown): value is ProviderSettings =>
+  snapshot.safeParse(value).success;
+
+const action = z.enum(['status', 'login', 'logout', 'cancel']);
+const result = z.strictObject({
+  status: z.enum(['signed-in', 'signed-out', 'error']),
+  message: z.string().optional(),
+});
+export type CodexAccountAction = z.infer<typeof action>;
+export type CodexAccountResult = z.infer<typeof result>;
+export const isCodexAccountAction = (
+  value: unknown,
+): value is CodexAccountAction => action.safeParse(value).success;
+export const isCodexAccountResult = (
+  value: unknown,
+): value is CodexAccountResult => result.safeParse(value).success;

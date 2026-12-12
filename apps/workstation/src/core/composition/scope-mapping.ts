@@ -59,6 +59,9 @@ export interface ScopedTrackComposition {
 }
 
 export interface ScopedCompositionContext {
+  readonly ppq: number;
+  readonly defaultLength: string;
+  readonly ticksPerMeasure: number;
   readonly meter: MeterEvent;
   readonly tempo: TempoEvent;
   readonly key: KeyEvent;
@@ -242,9 +245,18 @@ export const getScopedComposition = (
     scope,
     compilation.totalTicks,
   );
+  const meter = latestAt(compilation.meterMap, query.startTick);
   return {
     startTick: query.startTick,
     endTick: query.endTick,
+    context: {
+      ppq: PROJECT_PPQ,
+      defaultLength: compilation.defaultLength,
+      ticksPerMeasure: (PROJECT_PPQ * 4 * meter.numerator) / meter.denominator,
+      meter,
+      tempo: latestAt(compilation.tempoMap, query.startTick),
+      key: latestAt(compilation.keyMap, query.startTick),
+    },
     tracks: query.tracks.map((track) => ({
       trackId: track.trackId,
       abc: abcForEntries(compilation.canonicalAbc, track.entries),
@@ -254,10 +266,5 @@ export const getScopedComposition = (
         track.protectedEntries,
       ),
     })),
-    context: {
-      meter: latestAt(compilation.meterMap, query.startTick),
-      tempo: latestAt(compilation.tempoMap, query.startTick),
-      key: latestAt(compilation.keyMap, query.startTick),
-    },
   };
 };

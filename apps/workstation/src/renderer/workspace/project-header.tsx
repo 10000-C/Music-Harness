@@ -1,5 +1,8 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CaretLeftIcon } from '@phosphor-icons/react/CaretLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
+import { DotsThreeIcon } from '@phosphor-icons/react/DotsThree';
 import { PauseIcon } from '@phosphor-icons/react/Pause';
 import { PlayIcon } from '@phosphor-icons/react/Play';
 import { RepeatIcon } from '@phosphor-icons/react/Repeat';
@@ -24,13 +27,21 @@ export interface MasterTransportProps {
   readonly onToggleLoop?: () => void;
 }
 
+export interface ProjectMenuActions {
+  readonly disabled?: boolean;
+  readonly onSaveAs: () => void;
+  readonly onRecoverCurrent: () => void;
+  readonly onCloseProject: () => void;
+}
+
 export interface ProjectHeaderProps {
   readonly projectName: string;
   readonly projectOpen?: boolean;
   readonly statusLabel: string;
   readonly statusTone: ProjectStatusTone;
-  readonly onExport: () => void;
-  readonly transport?: MasterTransportProps;
+  readonly onExport?: (() => void) | undefined;
+  readonly projectActions?: ProjectMenuActions | undefined;
+  readonly transport?: MasterTransportProps | undefined;
   // Legacy / fallback props
   readonly tempo?: number;
   readonly keyName?: string;
@@ -49,7 +60,7 @@ export const ProjectHeader = ({
   projectOpen = true,
   statusLabel,
   statusTone,
-  onExport,
+  projectActions,
   transport,
   tempo = 120,
   keyName = 'C',
@@ -58,6 +69,60 @@ export const ProjectHeader = ({
   playDisabled = false,
   onTogglePlayback = noopTogglePlayback,
 }: ProjectHeaderProps) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{
+    readonly top: number;
+    readonly right: number;
+  } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) {
+      setMenuPosition(null);
+      return undefined;
+    }
+    const updatePosition = (): void => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect === undefined) return;
+      setMenuPosition({
+        top: Math.round(rect.bottom + 8),
+        right: Math.max(12, Math.round(window.innerWidth - rect.right)),
+      });
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (
+        triggerRef.current?.contains(target) === true ||
+        dropdownRef.current?.contains(target) === true
+      ) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
   const t: MasterTransportProps = transport ?? {
     tempo,
     keyName,
@@ -174,15 +239,89 @@ export const ProjectHeader = ({
                 <span className="master-transport-island__meter">
                   {t.meter}
                 </span>
+                {t.keyName &&
+                  t.keyName !== 'Unavailable' &&
+                  t.keyName !== 'Key unavailable' && (
+                    <span className="master-transport-island__key">
+                      {t.keyName}
+                    </span>
+                  )}
               </div>
             </div>
           </div>
 
           <div className="project-header__actions">
             <span data-tone={statusTone}>{statusLabel}</span>
-            <button type="button" onClick={onExport}>
-              Export
-            </button>
+            {projectActions && (
+              <div className="project-menu">
+                <button
+                  ref={triggerRef}
+                  type="button"
+                  className="project-menu__trigger"
+                  aria-label="Project actions"
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  disabled={projectActions.disabled}
+                  onClick={() => {
+                    setMenuOpen((open) => !open);
+                  }}
+                >
+                  <DotsThreeIcon size={18} weight="bold" />
+                </button>
+                {menuOpen &&
+                  menuPosition !== null &&
+                  typeof document !== 'undefined' &&
+                  createPortal(
+                    <div
+                      ref={dropdownRef}
+                      className="project-menu__dropdown"
+                      role="menu"
+                      aria-label="Project controls"
+                      style={{
+                        top: `${String(menuPosition.top)}px`,
+                        right: `${String(menuPosition.right)}px`,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onSaveAs();
+                        }}
+                      >
+                        Save As…
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onRecoverCurrent();
+                        }}
+                      >
+                        Recover Current
+                      </button>
+                      <div className="project-menu__divider" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="project-menu__danger"
+                        disabled={projectActions.disabled}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          projectActions.onCloseProject();
+                        }}
+                      >
+                        Close Project
+                      </button>
+                    </div>,
+                    document.body,
+                  )}
+              </div>
+            )}
           </div>
         </>
       ) : null}

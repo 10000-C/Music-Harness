@@ -1,4 +1,8 @@
-import type { ProjectManifest } from '@agent-music/contracts';
+import {
+  parseSoundConfig,
+  type ProjectManifest,
+  type SoundConfig,
+} from '@agent-music/contracts';
 
 import { GitAdapter } from './git-adapter.js';
 import { parseProjectManifest } from './project-manifest.js';
@@ -8,6 +12,19 @@ export interface CurrentAuthoritySnapshot {
   readonly currentRevision: string;
   readonly manifest: ProjectManifest;
   readonly compositionSource: string;
+  /** Absent only when this revision predates sound-config.json. */
+  readonly soundConfig?: SoundConfig;
+}
+
+function parseCurrentSound(source: string): SoundConfig {
+  try {
+    return parseSoundConfig(source);
+  } catch {
+    throw new ProjectError(
+      'PROJECT_INVALID',
+      'Invalid sound-config.json or unsupported sound library',
+    );
+  }
 }
 
 export class CurrentAuthorityReader {
@@ -23,17 +40,26 @@ export class CurrentAuthorityReader {
       );
     }
 
-    const [currentRevision, manifestSource, compositionSource] =
-      await Promise.all([
-        this.git.mainRevision(projectPath),
-        this.git.readMainFile(projectPath, 'project.json'),
-        this.git.readMainFile(projectPath, 'composition.abc'),
-      ]);
+    return this.readCommittedCurrent(projectPath);
+  }
+
+  async readCommittedCurrent(
+    projectPath: string,
+  ): Promise<CurrentAuthoritySnapshot> {
+    const currentRevision = await this.git.mainRevision(projectPath);
+    const [manifestSource, compositionSource, soundSource] = await Promise.all([
+      this.git.readMainFile(projectPath, 'project.json', currentRevision),
+      this.git.readMainFile(projectPath, 'composition.abc', currentRevision),
+      this.git.readSoundConfigSource(projectPath, currentRevision),
+    ]);
 
     return {
       currentRevision,
       manifest: parseProjectManifest(manifestSource),
       compositionSource,
+      ...(soundSource === undefined
+        ? {}
+        : { soundConfig: parseCurrentSound(soundSource) }),
     };
   }
 

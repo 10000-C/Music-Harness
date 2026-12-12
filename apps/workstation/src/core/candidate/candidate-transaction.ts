@@ -1,5 +1,14 @@
 import {
   TRACK_IDS,
+  DEFAULT_SOUND_CONFIG,
+  sameTrackSound,
+  isTrackSoundPatch,
+  patchTrackSound,
+  type SoundConfig,
+  type SoundEditSource,
+  type TrackId,
+  type TrackSound,
+  type TrackSoundPatch,
   type CandidateId,
   type CandidateOperation,
   type CandidateRecoveryReport,
@@ -39,7 +48,22 @@ import type {
   CandidateWorkspace,
 } from './candidate-repository.js';
 
+interface TrackSoundRequest {
+  readonly envelope: TaskExecutionEnvelope;
+  readonly trackId: TrackId;
+}
+interface StartTaskInput {
+  readonly projectId: ProjectId;
+  readonly scope: TaskScope;
+  readonly soundOnly?: boolean;
+  readonly expected?: SoundEditSource;
+}
+
 export interface CandidateAgentPort {
+  getTrackSound(input: TrackSoundRequest): Promise<TrackSound>;
+  updateTrackSound(
+    input: TrackSoundRequest & { readonly patch: TrackSoundPatch },
+  ): Promise<TrackSound>;
   getTaskContext(taskId: TaskId): Promise<TaskContextView>;
   getScopedComposition(
     envelope: TaskExecutionEnvelope,
@@ -67,11 +91,14 @@ export interface CandidateAgentPort {
   finishTask(envelope: TaskExecutionEnvelope): Promise<FinishTaskResult>;
 }
 
+/** Current committed revision label when a Candidate has no readable snapshot. */
+export interface CandidateStateSnapshot {
+  readonly candidate: CandidateView | undefined;
+  readonly task: TaskContextView | undefined;
+}
+
 export interface CandidateControlPort {
-  startTask(input: {
-    readonly projectId: ProjectId;
-    readonly scope: TaskScope;
-  }): Promise<TaskContextView>;
+  startTask(input: StartTaskInput): Promise<TaskContextView>;
   cancelTask(input: {
     readonly projectId: ProjectId;
     readonly candidateId: CandidateId;
@@ -140,6 +167,9 @@ interface PendingScopeExtension {
 }
 
 interface ActiveTask {
+  readonly soundOnly: boolean;
+  readonly manual: boolean;
+  readonly soundWrites: Map<TrackId, TrackSoundPatch>;
   readonly taskId: TaskId;
   readonly projectId: ProjectId;
   readonly candidateId: CandidateId;
@@ -185,18 +215,125 @@ export class CandidateTransaction
   implements CandidateAgentPort, CandidateControlPort
 {
   private candidate: CandidateRecord | undefined;
+  private startingTask = false;
   private mutationLease: MutationLease | undefined;
+  private readonly stateChangeListeners = new Set<
+    (change: CandidateStateSnapshot) => void
+  >();
 
   public constructor(
     private readonly dependencies: CandidateTransactionDependencies,
   ) {}
 
-  public async startTask(input: {
-    readonly projectId: ProjectId;
-    readonly scope: TaskScope;
-  }): Promise<TaskContextView> {
+  /**
+   * Subscribes to committed Candidate/Task state changes. Every mutating
+   * production path emits through this seam — including the Agent/MCP path,
+   * which never flows through CandidateIpcHandler — so Core can push
+   * `candidateState.event` notifications to the Renderer.
+   */
+  public onStateChange(
+    listener: (change: CandidateStateSnapshot) => void,
+  ): () => void {
+    this.stateChangeListeners.add(listener);
+    return () => {
+      this.stateChangeListeners.delete(listener);
+    };
+  }
+
+  /** Reads the current Candidate/Task state for a bootstrap snapshot. */
+  public readState(): CandidateStateSnapshot {
+    return this.snapshot();
+  }
+
+  private snapshot(): CandidateStateSnapshot {
+    const candidate = this.candidate;
+    return {
+      candidate:
+        candidate === undefined ? undefined : this.toCandidateView(candidate),
+      task:
+        candidate?.activeTask === undefined
+          ? undefined
+          : this.toTaskContextView(candidate, candidate.activeTask),
+    };
+  }
+
+  private notifyStateChange(): void {
+    if (this.stateChangeListeners.size === 0) {
+      return;
+    }
+    const change = this.readState();
+    for (const listener of [...this.stateChangeListeners]) {
+      listener(change);
+    }
+  }
+
+  /**
+   * Identity of the audition-ready Candidate snapshot. Only a Ready Candidate
+   * has a stable, reviewable composition; its checkpoint (not baseRevision)
+   * identifies the candidate content, which may be regenerated while the base
+   * Current revision stays unchanged.
+   */
+  public readCandidatePlaybackReference():
+    | { readonly candidateId: CandidateId; readonly revision: string }
+    | undefined {
+    const candidate = this.candidate;
+    if (candidate?.state !== 'ready') {
+      return undefined;
+    }
+    return {
+      candidateId: candidate.candidateId,
+      revision: candidate.latestCheckpoint ?? candidate.baseRevision,
+    };
+  }
+
+  /** Reads the Ready Candidate's composition source for playback compilation. */
+  public async readCandidateComposition(): Promise<
+    | {
+        readonly candidateId: CandidateId;
+        readonly revision: string;
+        readonly compositionSource: string;
+        readonly soundConfig: SoundConfig;
+      }
+    | undefined
+  > {
+    const candidate = this.candidate;
+    if (candidate?.state !== 'ready') {
+      return undefined;
+    }
+    const revision = candidate.latestCheckpoint ?? candidate.baseRevision;
+    const authority = await this.dependencies.repository.readCheckpoint(
+      candidate.workspace,
+      revision,
+    );
+    if (
+      this.candidate !== candidate ||
+      this.readCandidatePlaybackReference()?.revision !== revision
+    )
+      return undefined;
+    return {
+      candidateId: candidate.candidateId,
+      revision,
+      compositionSource: authority.compositionSource,
+      soundConfig: authority.soundConfig ?? DEFAULT_SOUND_CONFIG,
+    };
+  }
+
+  public async startTask(input: StartTaskInput): Promise<TaskContextView> {
+    if (this.startingTask)
+      throw new CandidateError('TASK_BUSY', 'Another task is starting.');
+    this.startingTask = true;
     try {
       const existing = this.candidate;
+      if (
+        input.expected &&
+        (input.expected.candidateId !== (existing?.candidateId ?? null) ||
+          (existing && input.expected.revision !== existing.latestCheckpoint))
+      ) {
+        throw new CandidateError(
+          'CANDIDATE_BASELINE_CHANGED',
+          'The audition has changed. Review it before saving your sound.',
+        );
+      }
       if (existing !== undefined) {
         if (existing.projectId !== input.projectId) {
           throw new CandidateError(
@@ -217,17 +354,24 @@ export class CandidateTransaction
           );
         }
         await this.assertCandidateBaseline(existing);
+        this.assertReadyCandidateStillAuthorized(existing);
         const task = this.createTask(
           existing,
-          input.scope,
+          input,
           existing.latestCheckpoint ?? existing.baseRevision,
         );
         existing.activeTask = task;
         existing.state = 'active';
+        this.notifyStateChange();
         return this.toTaskContextView(existing, task);
       }
 
       const current = await this.dependencies.project.readCleanCurrent();
+      if (input.expected && input.expected.revision !== current.currentRevision)
+        throw new CandidateError(
+          'CANDIDATE_BASELINE_CHANGED',
+          'Current changed. Review the latest version first.',
+        );
       if (current.manifest.projectId !== input.projectId) {
         throw new CandidateError(
           'TASK_PROJECT_MISMATCH',
@@ -249,16 +393,15 @@ export class CandidateTransaction
         activeTask: undefined,
         acceptLease: undefined,
       };
-      const task = this.createTask(
-        candidate,
-        input.scope,
-        current.currentRevision,
-      );
+      const task = this.createTask(candidate, input, current.currentRevision);
       candidate.activeTask = task;
       this.candidate = candidate;
+      this.notifyStateChange();
       return this.toTaskContextView(candidate, task);
     } catch (error) {
       throw normalizeCandidateError(error, 'Unable to start Candidate Task');
+    } finally {
+      this.startingTask = false;
     }
   }
 
@@ -288,6 +431,7 @@ export class CandidateTransaction
       );
       const compilation = await this.dependencies.composition.compileCanonical(
         authority.compositionSource,
+        authority.soundConfig,
       );
       const operationScope = targetScope ?? task.scope;
       this.assertScopeWithinTask(task.scope, operationScope);
@@ -335,6 +479,7 @@ export class CandidateTransaction
       createdAt: this.dependencies.now(),
     };
     task.pendingScopeExtension = pending;
+    this.notifyStateChange();
     return this.toPendingScopeExtensionView(task, pending);
   }
 
@@ -364,6 +509,7 @@ export class CandidateTransaction
       task.scope = pending.requestedScope;
       task.scopeRevision += 1;
       task.pendingScopeExtension = undefined;
+      this.notifyStateChange();
       return Promise.resolve(this.toTaskContextView(candidate, task));
     } catch (error) {
       return Promise.reject(
@@ -393,12 +539,72 @@ export class CandidateTransaction
       }
 
       task.pendingScopeExtension = undefined;
+      this.notifyStateChange();
       return Promise.resolve(this.toTaskContextView(candidate, task));
     } catch (error) {
       return Promise.reject(
         error instanceof Error ? error : new Error(String(error)),
       );
     }
+  }
+
+  public async getTrackSound({
+    envelope,
+    trackId,
+  }: TrackSoundRequest): Promise<TrackSound> {
+    const { candidate, task } = await this.guardTaskEnvelope(envelope);
+    if (!task.scope.trackIds.includes(trackId))
+      throw new CandidateError(
+        'OPERATION_NOT_ALLOWED',
+        'Track is outside the authorized scope.',
+      );
+    const { soundConfig } = await this.dependencies.repository.readAuthority(
+      candidate.workspace,
+    );
+    this.assertTaskStillAuthorized(candidate, task, envelope);
+    return (soundConfig ?? DEFAULT_SOUND_CONFIG).tracks[trackId];
+  }
+
+  public async updateTrackSound({
+    envelope,
+    trackId,
+    patch,
+  }: TrackSoundRequest & {
+    readonly patch: TrackSoundPatch;
+  }): Promise<TrackSound> {
+    return this.runOrdinaryMutation(envelope.taskId, async (lease) => {
+      const { candidate, task } = await this.guardTaskEnvelope(envelope);
+      this.assertMutationAllowed(task, 'updateTrackSound');
+      if (!task.scope.trackIds.includes(trackId))
+        throw new CandidateError(
+          'OPERATION_NOT_ALLOWED',
+          'Track is outside the authorized scope.',
+        );
+      if (!isTrackSoundPatch(trackId, patch))
+        throw new CandidateError(
+          'VALIDATION_FAILED',
+          'Invalid preset or mix value for this track.',
+        );
+      const { soundConfig } = await this.dependencies.repository.readAuthority(
+        candidate.workspace,
+      );
+      this.assertTaskStillAuthorized(candidate, task, envelope);
+      const before = soundConfig ?? DEFAULT_SOUND_CONFIG;
+      const next = patchTrackSound(before, trackId, patch);
+      if (next !== before) {
+        lease.writeEntered = true;
+        await this.dependencies.repository.writeSoundConfig(
+          candidate.workspace,
+          next,
+        );
+        this.assertTaskStillAuthorized(candidate, task, envelope);
+        task.soundWrites.set(trackId, {
+          ...task.soundWrites.get(trackId),
+          ...patch,
+        });
+      }
+      return next.tracks[trackId];
+    });
   }
 
   public async applyScopedMusicChange(input: {
@@ -417,6 +623,7 @@ export class CandidateTransaction
       try {
         compilation = await this.dependencies.composition.compileCanonical(
           authority.compositionSource,
+          authority.soundConfig,
         );
       } catch (error) {
         throw tagCandidateValidationPhase(error, 'currentComposition');
@@ -433,7 +640,10 @@ export class CandidateTransaction
           input.replacements,
         );
       } catch (error) {
-        throw tagCandidateValidationPhase(error, 'replacement');
+        throw tagCandidateValidationPhase(error, {
+          scope: operationScope,
+          totalTicks: compilation.totalTicks,
+        });
       }
 
       await this.guardTaskEnvelope(input.envelope);
@@ -463,6 +673,7 @@ export class CandidateTransaction
       this.assertTaskStillAuthorized(candidate, task, input.envelope);
       const compilation = await this.dependencies.composition.compileCanonical(
         authority.compositionSource,
+        authority.soundConfig,
       );
       const result =
         await this.dependencies.composition.updateMusicalProperties(
@@ -500,6 +711,7 @@ export class CandidateTransaction
       this.assertTaskStillAuthorized(candidate, task, input.envelope);
       const compilation = await this.dependencies.composition.compileCanonical(
         authority.compositionSource,
+        authority.soundConfig,
       );
       const result = await this.dependencies.composition.resizeComposition(
         compilation,
@@ -557,10 +769,39 @@ export class CandidateTransaction
           candidate.workspace,
         );
         this.assertTaskStillAuthorized(candidate, task, envelope, 'validating');
+        const baseline = await this.dependencies.repository.readCheckpoint(
+          candidate.workspace,
+          task.taskBaseCheckpoint,
+        );
+        this.assertTaskStillAuthorized(candidate, task, envelope, 'validating');
+        const original = baseline.soundConfig ?? DEFAULT_SOUND_CONFIG;
+        const actual = authority.soundConfig ?? DEFAULT_SOUND_CONFIG;
+        const { soundWrites } = task;
+        if (
+          (task.soundOnly &&
+            authority.compositionSource !== baseline.compositionSource) ||
+          (baseline.soundConfig !== undefined &&
+            authority.soundConfig === undefined) ||
+          (soundWrites.size === 0 &&
+            !!baseline.soundConfig !== !!authority.soundConfig) ||
+          TRACK_IDS.some(
+            (id) =>
+              !sameTrackSound(actual.tracks[id], {
+                ...original.tracks[id],
+                ...soundWrites.get(id),
+              }),
+          )
+        ) {
+          throw new CandidateError(
+            'UNEXPECTED_CANDIDATE_CHANGE',
+            'The task changed unapproved notes or sound settings.',
+          );
+        }
         let validation: ValidationReport = { valid: true, issues: [] };
         try {
           await this.dependencies.composition.compileFinalCanonical(
             authority.compositionSource,
+            authority.soundConfig,
           );
         } catch (error) {
           if (!(error instanceof CompositionValidationError)) {
@@ -573,6 +814,7 @@ export class CandidateTransaction
         this.assertTaskStillAuthorized(candidate, task, envelope, 'validating');
         if (!validation.valid) {
           task.state = 'editing';
+          this.notifyStateChange();
           return {
             candidate: this.toCandidateView(candidate),
             validation,
@@ -629,10 +871,12 @@ export class CandidateTransaction
       );
       if (candidate.latestCheckpoint !== undefined) {
         candidate.state = 'ready';
+        this.notifyStateChange();
         return this.toCandidateView(candidate);
       }
 
       this.candidate = undefined;
+      this.notifyStateChange();
       await this.attemptCleanup(candidate);
       return undefined;
     } catch (error) {
@@ -654,7 +898,7 @@ export class CandidateTransaction
       );
     }
     const task = candidate.activeTask;
-    if (task === undefined) {
+    if (task === undefined || task.manual) {
       return this.toCandidateView(candidate);
     }
     return this.cancelTask({
@@ -682,12 +926,15 @@ export class CandidateTransaction
       );
     }
 
+    if (this.startingTask)
+      throw new CandidateError('TASK_BUSY', 'A new task is starting.');
     let acceptLease: AcceptLease | undefined;
     try {
       await this.validateReadyCandidate(candidate);
       this.assertReadyCandidateStillAuthorized(candidate);
 
       candidate.state = 'accepting';
+      this.notifyStateChange();
       acceptLease = this.beginAccept(candidate);
       const currentRevision =
         await this.dependencies.project.runSerializedWrite(async () => {
@@ -698,12 +945,14 @@ export class CandidateTransaction
             candidate.workspace,
             `Accept Candidate ${candidate.candidateId}`,
             acceptLease?.abortController.signal,
+            candidate.latestCheckpoint,
           );
         });
 
       // Business linearization point: main commit has succeeded.
       acceptLease.committed = true;
       this.candidate = undefined;
+      this.notifyStateChange();
       await this.attemptCleanup(candidate);
       return {
         projectId: candidate.projectId,
@@ -713,6 +962,7 @@ export class CandidateTransaction
     } catch (error) {
       if (this.candidate === candidate && candidate.state === 'accepting') {
         candidate.state = 'ready';
+        this.notifyStateChange();
       }
       throw normalizeCandidateError(error, 'Unable to accept Candidate');
     } finally {
@@ -738,6 +988,7 @@ export class CandidateTransaction
 
     // Reject linearizes by invalidating Candidate authorization immediately.
     this.candidate = undefined;
+    this.notifyStateChange();
 
     if (acceptLease !== undefined) {
       acceptLease.abortController.abort();
@@ -770,14 +1021,17 @@ export class CandidateTransaction
 
   private createTask(
     candidate: CandidateRecord,
-    scope: TaskScope,
+    input: StartTaskInput,
     taskBaseCheckpoint: string,
   ): ActiveTask {
     return {
       taskId: this.dependencies.createId() as TaskId,
       projectId: candidate.projectId,
       candidateId: candidate.candidateId,
-      scope,
+      scope: input.scope,
+      manual: input.expected !== undefined,
+      soundOnly: input.soundOnly === true,
+      soundWrites: new Map(),
       scopeRevision: 0,
       taskBaseCheckpoint,
       state: 'editing',
@@ -887,6 +1141,7 @@ export class CandidateTransaction
     if (current.currentRevision !== candidate.baseRevision) {
       candidate.state = 'stale';
       candidate.activeTask = undefined;
+      this.notifyStateChange();
       throw new CandidateError(
         'CANDIDATE_BASELINE_CHANGED',
         'Current revision no longer matches Candidate baseline',
@@ -918,8 +1173,22 @@ export class CandidateTransaction
     const authority = await this.dependencies.repository.readAuthority(
       candidate.workspace,
     );
+    const committed = await this.dependencies.repository.readCheckpoint(
+      candidate.workspace,
+      candidate.latestCheckpoint ?? candidate.baseRevision,
+    );
+    if (
+      authority.compositionSource !== committed.compositionSource ||
+      JSON.stringify(authority.soundConfig) !==
+        JSON.stringify(committed.soundConfig)
+    )
+      throw new CandidateError(
+        'UNEXPECTED_CANDIDATE_CHANGE',
+        'The reviewed checkpoint changed after audition.',
+      );
     await this.dependencies.composition.compileFinalCanonical(
       authority.compositionSource,
+      authority.soundConfig,
     );
   }
 
@@ -962,7 +1231,7 @@ export class CandidateTransaction
       scopeRevision: task.scopeRevision,
       state: task.state,
       candidateState: candidate.state,
-      allowedOperations: this.deriveAllowedOperations(task.scope),
+      allowedOperations: this.deriveAllowedOperations(task),
       trackIds: TRACK_IDS,
       createdAt: task.createdAt,
       ...(task.pendingScopeExtension === undefined
@@ -985,13 +1254,17 @@ export class CandidateTransaction
     };
   }
 
-  private deriveAllowedOperations(
-    scope: TaskScope,
-  ): readonly CandidateOperation[] {
-    const operations: CandidateOperation[] = ['replaceScopedMusic'];
-    if (scope.type === 'wholeProject' && hasAllTracks(scope)) {
+  private deriveAllowedOperations({
+    scope,
+    soundOnly,
+  }: ActiveTask): readonly CandidateOperation[] {
+    const operations: CandidateOperation[] = soundOnly
+      ? []
+      : ['replaceScopedMusic'];
+    if (!soundOnly && hasAllTracks(scope))
       operations.push('updateMusicalProperties', 'resizeComposition');
-    }
+    if (scope.type === 'wholeProject')
+      operations.push('updateTrackSound', 'updateTrackMix');
     return operations;
   }
 
@@ -1024,7 +1297,7 @@ export class CandidateTransaction
         'Candidate writes are blocked while a Scope Extension is pending',
       );
     }
-    if (!this.deriveAllowedOperations(task.scope).includes(operation)) {
+    if (!this.deriveAllowedOperations(task).includes(operation)) {
       throw new CandidateError(
         'OPERATION_NOT_ALLOWED',
         'Operation is not allowed by the current Task Scope',
@@ -1111,7 +1384,9 @@ export class CandidateTransaction
   ): Promise<T> {
     const lease = this.beginMutation(taskId);
     try {
-      return await operation(lease);
+      const result = await operation(lease);
+      this.notifyStateChange();
+      return result;
     } catch (error) {
       throw normalizeCandidateError(error, 'Candidate mutation failed');
     } finally {

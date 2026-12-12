@@ -1,4 +1,8 @@
-import { isTaskScope, type CandidateErrorCode } from '@agent-music/contracts';
+import {
+  isTaskScope,
+  type TaskScope,
+  type CandidateErrorCode,
+} from '@agent-music/contracts';
 
 import { CompositionValidationError } from '../composition/index.js';
 import { ProjectError } from '../project/project-error.js';
@@ -42,21 +46,48 @@ export const normalizeCandidateError = (
   return new CandidateError('CANDIDATE_TRANSACTION_FAILED', fallbackMessage);
 };
 
-export type CandidateValidationPhase = 'currentComposition' | 'replacement';
+// Core reports whole-track lengths. A time-range edit only owns the fragment between its boundaries.
+const replacementLengthMessage = (
+  error: CompositionValidationError,
+  scope: TaskScope,
+  totalTicks: number,
+): string | undefined => {
+  const issue = error.report.issues[0];
+  if (scope.type !== 'timeRange' || issue?.code !== 'TRACK_LENGTH_MISMATCH')
+    return undefined;
+  const tracks = issue.details?.tracks;
+  if (!tracks || typeof tracks !== 'object') return undefined;
+  const expected = scope.endTick - scope.startTick;
+  const differences = Object.entries(tracks).flatMap(([id, ticks]) => {
+    if (typeof ticks !== 'number' || ticks === totalTicks) return [];
+    const delta = ticks - totalTicks;
+    return [
+      `${id}: expected ${String(expected)} ticks, got ${String(expected + delta)} (${delta < 0 ? 'short' : 'long'} by ${String(Math.abs(delta))})`,
+    ];
+  });
+  return differences.length
+    ? `TRACK_LENGTH_MISMATCH in replacement: ${differences.join('; ')}. Recount each bar and retry the same range.`
+    : undefined;
+};
 
 export const tagCandidateValidationPhase = (
   error: unknown,
-  phase: CandidateValidationPhase,
+  source: 'currentComposition' | { scope: TaskScope; totalTicks: number },
 ): unknown => {
   if (!(error instanceof CompositionValidationError)) {
     return error;
   }
+  const message =
+    source === 'currentComposition'
+      ? undefined
+      : replacementLengthMessage(error, source.scope, source.totalTicks);
   return new CandidateError(
     'VALIDATION_FAILED',
-    'Composition validation failed',
+    message ?? 'Composition validation failed',
     {
       validation: error.report,
-      phase,
+      phase:
+        source === 'currentComposition' ? 'currentComposition' : 'replacement',
     },
   );
 };

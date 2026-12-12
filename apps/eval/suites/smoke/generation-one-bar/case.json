@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "generation-one-bar",
+  "description": "First generation: plan, authorize, write, and finish a drum bar.",
+  "turns": [
+    {
+      "mode": "generation",
+      "text": "Create a one-bar drum groove."
+    }
+  ],
+  "budget": { "wallTimeMs": 120000 },
+  "script": [
+    {
+      "kind": "tool",
+      "name": "submitGenerationPlan",
+      "args": {
+        "operationId": "9a7c3f0e-2b1d-4f60-9c0a-8b1f4a2d6e11",
+        "summary": "Create a one-bar drum groove.",
+        "scope": {
+          "type": "wholeProject",
+          "trackIds": [
+            "track.drums",
+            "track.bass",
+            "track.guitar",
+            "track.keys",
+            "track.strings",
+            "track.winds"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "pollOperation",
+      "operationId": "9a7c3f0e-2b1d-4f60-9c0a-8b1f4a2d6e11"
+    },
+    {
+      "kind": "tool",
+      "name": "replaceScopedMusic",
+      "envelopeFromLastTask": true,
+      "args": {
+        "replacements": [{ "trackId": "track.drums", "abc": "C4" }]
+      }
+    },
+    {
+      "kind": "tool",
+      "name": "finishTask",
+      "envelopeFromLastTask": "flat",
+      "args": {}
+    },
+    { "kind": "text", "text": "The one-bar drum groove is ready." }
+  ]
+}

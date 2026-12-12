@@ -44,9 +44,12 @@ import {
   createSourceAwarePlaybackAdapter,
   type SourceAwarePlaybackAdapter,
 } from './opendaw-runtime/index.js';
-import type { PlaybackCommand } from './opendaw-runtime/types.js';
+import type {
+  PlaybackCommand,
+  RuntimeSource,
+} from './opendaw-runtime/types.js';
 import {
-  createAbcjsWavRenderer,
+  createStudioWavRenderer,
   createCurrentExportAdapter,
   type CurrentExportAdapter,
 } from './export/index.js';
@@ -60,10 +63,11 @@ import { GenerationPlanStage } from './workspace/generation-plan-stage.js';
 import { ProjectSwitchConfirmation } from './workspace/project-switch-confirmation.js';
 import { ConfirmationDialog } from './workspace/confirmation-dialog.js';
 import { competitionCandidateDetails } from './workspace/competition-demo-view-model.js';
-import {
-  SettingsModal,
-  type AgentSettings,
-} from './workspace/settings-modal.js';
+import { SettingsModal } from './workspace/settings-modal.js';
+import type {
+  CodexAccountResult,
+  ProviderSettings,
+} from '../shared/settings-bridge.js';
 import { ExportCurrentView } from './workspace/export-current.js';
 import {
   exportCurrentSuggestedName,
@@ -77,6 +81,7 @@ import {
   ProjectSidebar,
   type WorkspaceView,
 } from './workspace/project-sidebar.js';
+import { useSoundReview } from './workspace/use-sound-review.js';
 import { ToneConsole } from './workspace/tone-console.js';
 import { ticksForBars } from './workspace/timeline/timeline-labels.js';
 import {
@@ -674,6 +679,9 @@ const DemoApp = () => {
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
       </a>
+      <div className="window-titlebar" aria-hidden="true">
+        <span className="window-titlebar__label">MUSE · {projectName}</span>
+      </div>
       <ProjectSidebar
         activeView={activeView}
         projectName={projectName}
@@ -784,6 +792,9 @@ const DemoApp = () => {
               onToggleSolo={(trackId) => {
                 toggleSetValue(setSoloTrackIds, trackId);
               }}
+              onSeek={(tick) => {
+                store.dispatch({ type: 'ui/playbackTickChanged', tick });
+              }}
             />
             {!candidateReady && (
               <ToneConsole
@@ -842,10 +853,6 @@ const DemoApp = () => {
 const liveRequestId = (action: string): string =>
   `project-${action}-${crypto.randomUUID()}`;
 
-const unavailableCandidateAudition = (): void => {
-  // A Candidate playback bundle has not crossed the trusted Core boundary.
-};
-
 const displayName = (projectPath: string): string =>
   projectPath.split(/[\\/]/u).filter(Boolean).at(-1) ?? projectPath;
 
@@ -876,6 +883,7 @@ const LiveProjectWorkspace = () => {
   const [agentState, setAgentState] = useState<LiveAgentState | null>(null);
   const [agentPrompt, setAgentPrompt] = useState('');
   const agentAdapter = useRef<LiveAgentAdapter | null>(null);
+  const sendingAgentMessage = useRef(false);
   const exportAdapter = useRef<CurrentExportAdapter | null>(null);
   const exportAbortController = useRef<AbortController | null>(null);
   const [selectedExportPaths, setSelectedExportPaths] = useState<
@@ -896,9 +904,12 @@ const LiveProjectWorkspace = () => {
   } | null>(null);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [agentSettings, setAgentSettings] = useState<AgentSettings | undefined>(
-    undefined,
-  );
+  const [agentSettings, setAgentSettings] = useState<ProviderSettings | null>();
+  const [account, setAccount] = useState<CodexAccountResult>();
+  const providerLabel = providerStatus(agentSettings, account);
+  const openSettings = () => {
+    if (agentSettings !== undefined) setIsSettingsOpen(true);
+  };
   const [serviceSnapshot, setServiceSnapshot] =
     useState<ServiceFleetSnapshot | null>(null);
 
@@ -949,13 +960,26 @@ const LiveProjectWorkspace = () => {
   }, []);
 
   useEffect(() => {
-    void window.agentMusic?.readSettings().then((settings) => {
-      if (settings !== null) {
-        setAgentSettings(settings);
-      }
-    });
+    let active = true;
+    const bridge = window.agentMusic;
+    if (bridge) {
+      void bridge
+        .readSettings()
+        .then(async (settings) => {
+          if (!active) return;
+          setAgentSettings(settings);
+          if (settings?.provider === 'codex') {
+            const result = await bridge.codexAccount('status');
+            setAccount((previous) => previous ?? result);
+          }
+        })
+        .catch(() => {
+          if (active) setAgentSettings(null);
+        });
+    } else setAgentSettings({ provider: 'codex' });
     mounted.current = true;
     return () => {
+      active = false;
       mounted.current = false;
     };
   }, []);
@@ -1030,6 +1054,9 @@ const LiveProjectWorkspace = () => {
   }, [
     runtimeState?.activeSource?.kind,
     runtimeState?.activeSource?.revision,
+    runtimeState?.activeSource?.kind === 'candidate'
+      ? runtimeState.activeSource.candidateId
+      : null,
     project?.state,
     project?.projectId,
   ]);
@@ -1101,7 +1128,14 @@ const LiveProjectWorkspace = () => {
       adapter.dispose();
       if (agentAdapter.current === adapter) agentAdapter.current = null;
     };
-  }, [project?.projectId, project?.state, project?.currentRevision]);
+  }, [project?.projectId, project?.state]);
+
+  useEffect(() => {
+    if (project?.state !== 'ready' || serviceSnapshot === null) {
+      return;
+    }
+    void agentAdapter.current?.reconcileServiceState(serviceSnapshot.agent);
+  }, [project?.projectId, project?.state, serviceSnapshot]);
 
   useEffect(() => {
     exportAbortController.current?.abort();
@@ -1116,7 +1150,7 @@ const LiveProjectWorkspace = () => {
       projectId: project.projectId,
       preparation: bridge,
       files: bridge,
-      wavRenderer: createAbcjsWavRenderer(),
+      wavRenderer: createStudioWavRenderer(),
     });
     exportAdapter.current = adapter;
     return () => {
@@ -1126,8 +1160,26 @@ const LiveProjectWorkspace = () => {
     };
   }, [project?.projectId, project?.state]);
 
+  const review = useSoundReview({
+    projectId: project?.state === 'ready' ? project.projectId : undefined,
+    currentRevision: project?.currentRevision,
+    source: runtimeState?.activeSource,
+    candidate: candidateState,
+    adapter: candidateAdapter,
+    playback: playbackAdapter,
+    busy: busy || !!agentState?.isExecuting,
+    trackId: focusedTrackId,
+  });
+  const { confirmLeave } = review;
+
   const handleSendAgentMessage = useCallback(() => {
-    if (agentPrompt.trim().length === 0) return;
+    const draftPrompt = agentPrompt;
+    if (
+      draftPrompt.trim().length === 0 ||
+      sendingAgentMessage.current ||
+      !confirmLeave()
+    )
+      return;
     const adapter = agentAdapter.current;
     if (adapter === null) return;
     const taskContext =
@@ -1137,9 +1189,17 @@ const LiveProjectWorkspace = () => {
             candidateId: candidateState.task.candidateId,
           }
         : undefined;
-    void adapter.sendMessage(agentPrompt, taskContext);
-    setAgentPrompt('');
-  }, [agentPrompt, candidateState?.task]);
+    sendingAgentMessage.current = true;
+    void adapter
+      .sendMessage(draftPrompt, taskContext, {
+        onQueued: () => {
+          setAgentPrompt((current) => (current === draftPrompt ? '' : current));
+        },
+      })
+      .finally(() => {
+        sendingAgentMessage.current = false;
+      });
+  }, [agentPrompt, candidateState?.task, confirmLeave]);
 
   const handleCancelAgentExecution = useCallback(() => {
     void agentAdapter.current?.cancel();
@@ -1159,14 +1219,53 @@ const LiveProjectWorkspace = () => {
     if (outcome.status === 'failed') setMessage(outcome.failure.message);
   }, []);
 
+  const loadPlaybackSource = useCallback(async (source: RuntimeSource) => {
+    const adapter = playbackAdapter.current;
+    if (!adapter) return;
+    setBusy(true);
+    try {
+      const result = await adapter.load(source);
+      if (playbackAdapter.current === adapter && result.status === 'failed')
+        setMessage(result.failure.message);
+    } finally {
+      if (playbackAdapter.current === adapter) setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (
+      project?.state !== 'ready' ||
+      runtimeState?.activeSource?.kind !== 'candidate' ||
+      candidateState?.candidate !== null
+    ) {
+      return;
+    }
+    void loadPlaybackSource({
+      kind: 'current',
+      revision: project.currentRevision,
+    });
+  }, [
+    project?.state,
+    project?.currentRevision,
+    runtimeState?.activeSource?.kind,
+    candidateState,
+    loadPlaybackSource,
+  ]);
+
   const resolveCandidate = useCallback(
     async (resolution: 'accept' | 'reject') => {
       const adapter = candidateAdapter.current;
       if (adapter === null || candidateState?.status !== 'ready') return;
       setBusy(true);
       try {
-        if (resolution === 'accept') await adapter.accept();
-        else await adapter.reject();
+        const events =
+          resolution === 'accept'
+            ? await adapter.accept()
+            : await adapter.reject();
+        const failed = events.find(
+          (event) => event.type === 'candidate.failed',
+        );
+        if (failed) throw new Error(failed.message);
         const committedRevision = adapter.getState().committedRevision;
         if (resolution === 'accept' && committedRevision !== null && project) {
           setProject((current) =>
@@ -1178,7 +1277,7 @@ const LiveProjectWorkspace = () => {
         } else {
           setMessage('Candidate discarded. Current is unchanged.');
           if (project?.state === 'ready') {
-            void playbackAdapter.current?.update({
+            await loadPlaybackSource({
               kind: 'current',
               revision: project.currentRevision,
             });
@@ -1194,7 +1293,7 @@ const LiveProjectWorkspace = () => {
         setBusy(false);
       }
     },
-    [candidateState?.status, project],
+    [candidateState?.status, project, loadPlaybackSource],
   );
 
   const dispatch = useCallback(async (command: ProjectCommand) => {
@@ -1340,7 +1439,7 @@ const LiveProjectWorkspace = () => {
         currentSnapshot = await bridge.getServiceSnapshot();
         setServiceSnapshot(currentSnapshot);
       }
-      if (currentSnapshot?.core !== 'ready') {
+      if (currentSnapshot.core !== 'ready') {
         setMessage('Music Core is starting. Please wait a moment...');
         return;
       }
@@ -1351,7 +1450,8 @@ const LiveProjectWorkspace = () => {
         );
         return;
       }
-      if (chosen.cancelled || chosen.path === undefined) return;
+      if (chosen.cancelled || chosen.path === undefined || !confirmLeave())
+        return;
 
       if ((purpose === 'open' || purpose === 'create') && project !== null) {
         setPendingSwitch({ purpose, path: chosen.path });
@@ -1367,7 +1467,7 @@ const LiveProjectWorkspace = () => {
             : { type: 'project.saveAs', requestId, targetPath: chosen.path },
       );
     },
-    [dispatch, project],
+    [dispatch, project, confirmLeave],
   );
 
   const projectName =
@@ -1377,7 +1477,8 @@ const LiveProjectWorkspace = () => {
       ? 'Choose a project folder to begin'
       : `Current · ${project.currentRevision.slice(0, 8)}`;
   const playback = runtimeState;
-  const playable = timeline !== null && playback?.activeSource !== null;
+  const playable = timeline !== null && playback?.activeSource != null;
+  const previewingCandidate = playback?.activeSource?.kind === 'candidate';
   const mutedTrackIds = new Set(playback?.mutedTrackIds ?? []);
   const soloTrackIds = new Set(playback?.soloTrackIds ?? []);
   const bpm = timeline?.tempoMap[0]?.bpm ?? 0;
@@ -1450,31 +1551,19 @@ const LiveProjectWorkspace = () => {
       )}
       {isSettingsOpen && (
         <SettingsModal
-          initialSettings={agentSettings}
-          onSave={(settings) => {
-            void (async () => {
-              setBusy(true);
-              try {
-                if (window.agentMusic) {
-                  const result =
-                    await window.agentMusic.writeSettings(settings);
-                  if (result.ok) {
-                    setAgentSettings(settings);
-                    setIsSettingsOpen(false);
-                  } else {
-                    setMessage(
-                      `Failed to save settings: ${result.userMessage ?? 'Unknown error'}`,
-                    );
-                  }
-                } else {
-                  // Fallback for browser mock
-                  setAgentSettings(settings);
-                  setIsSettingsOpen(false);
-                }
-              } finally {
-                setBusy(false);
-              }
-            })();
+          initialSettings={agentSettings ?? undefined}
+          onAccountStatus={setAccount}
+          onSave={async (settings) => {
+            const bridge = window.agentMusic;
+            if (!bridge)
+              throw new Error('Model providers require the desktop app.');
+            const result = await bridge.writeSettings(settings);
+            if (!result.ok)
+              throw new Error(result.userMessage ?? 'Could not save settings.');
+            const saved = await bridge.readSettings();
+            if (!saved) throw new Error('Could not reload provider settings.');
+            setAgentSettings(saved);
+            setIsSettingsOpen(false);
           }}
           onClose={() => {
             setIsSettingsOpen(false);
@@ -1484,6 +1573,11 @@ const LiveProjectWorkspace = () => {
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
       </a>
+      <div className="window-titlebar" aria-hidden="true">
+        <span className="window-titlebar__label">
+          {project === null ? 'MUSE Workstation' : `MUSE · ${projectName}`}
+        </span>
+      </div>
       <ProjectSidebar
         activeView={activeView}
         projectName={projectName}
@@ -1491,15 +1585,16 @@ const LiveProjectWorkspace = () => {
         projectOpen={project !== null}
         busy={busy}
         isSettingsConfigured={
-          agentSettings !== undefined && agentSettings.apiKey.trim() !== ''
+          !!agentSettings &&
+          (agentSettings.provider !== 'codex' ||
+            account?.status === 'signed-in')
         }
+        settingsLabel={providerLabel}
         onViewChange={setActiveView}
         onSwitchProject={() => {
           void selectAndDispatch('open');
         }}
-        onOpenSettings={() => {
-          setIsSettingsOpen(true);
-        }}
+        onOpenSettings={openSettings}
         availableViews={project === null ? ['studio'] : ['studio', 'export']}
       />
       <main className="workspace-main" id="workspace-main">
@@ -1510,7 +1605,9 @@ const LiveProjectWorkspace = () => {
             project === null
               ? 'Project needed'
               : project.state === 'ready'
-                ? 'Current · Clean'
+                ? previewingCandidate
+                  ? 'Candidate · Preview'
+                  : 'Current · Clean'
                 : 'Recovery required'
           }
           statusTone={
@@ -1523,6 +1620,29 @@ const LiveProjectWorkspace = () => {
           onExport={() => {
             setActiveView('export');
           }}
+          projectActions={
+            project === null
+              ? undefined
+              : {
+                  disabled: busy || review.saving || !coreReady,
+                  onSaveAs: () => {
+                    void selectAndDispatch('saveAs');
+                  },
+                  onRecoverCurrent: () => {
+                    void dispatch({
+                      type: 'project.recoverCurrent',
+                      requestId: liveRequestId('recover'),
+                    });
+                  },
+                  onCloseProject: () => {
+                    if (confirmLeave())
+                      void dispatch({
+                        type: 'project.close',
+                        requestId: liveRequestId('close'),
+                      });
+                  },
+                }
+          }
           transport={{
             playing: playback?.transport === 'playing',
             playDisabled: !playable,
@@ -1629,6 +1749,14 @@ const LiveProjectWorkspace = () => {
                     Open Project
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className="ghost-action project-provider"
+                  disabled={agentSettings === undefined}
+                  onClick={openSettings}
+                >
+                  Model provider · {providerLabel}
+                </button>
                 <p className="project-empty-state__note">
                   Your Current stays local, isolated, and recoverable.
                 </p>
@@ -1723,85 +1851,54 @@ const LiveProjectWorkspace = () => {
                 ) : candidateState?.status === 'ready' ? (
                   <CandidateStage
                     title="Candidate ready to review"
+                    soundChanges={review.changes}
                     details={undefined}
-                    previewingCandidate={
-                      runtimeState?.activeSource?.kind === 'candidate'
-                    }
+                    previewingCandidate={previewingCandidate}
+                    busy={busy || review.saving || !!agentState?.isExecuting}
+                    currentSwitchDisabled={busy || review.saving}
                     candidateAuditionAvailable={
-                      !busy && candidateState.candidatePlaybackSnapshot !== null
+                      candidateState.candidatePlaybackSnapshot !== null
                     }
-                    candidateAcceptanceAvailable={!busy}
                     onReviewCurrent={() => {
-                      void (async () => {
-                        if (project.state === 'ready') {
-                          const outcome = await playbackAdapter.current?.update(
-                            {
-                              kind: 'current',
-                              revision: project.currentRevision,
-                            },
-                          );
-                          if (outcome?.status === 'failed')
-                            setMessage(outcome.failure.message);
-                        }
-                      })();
+                      if (project.state === 'ready' && confirmLeave())
+                        void loadPlaybackSource({
+                          kind: 'current',
+                          revision: project.currentRevision,
+                        });
                     }}
                     onReviewCandidate={() => {
-                      void (async () => {
-                        const ref = candidateState.candidatePlaybackSnapshot;
-                        if (ref === null) {
-                          unavailableCandidateAudition();
-                          return;
-                        }
-                        const outcome = await playbackAdapter.current?.update({
+                      const ref = candidateState.candidatePlaybackSnapshot;
+                      if (ref && confirmLeave())
+                        void loadPlaybackSource({
                           kind: 'candidate',
                           candidateId: ref.candidateId,
                           revision: ref.revision,
                         });
-                        if (outcome?.status === 'failed')
-                          setMessage(outcome.failure.message);
-                      })();
                     }}
-                    onAccept={() => void resolveCandidate('accept')}
-                    onReject={() => void resolveCandidate('reject')}
+                    onAccept={() => {
+                      if (confirmLeave()) void resolveCandidate('accept');
+                    }}
+                    onReject={() => {
+                      if (confirmLeave()) void resolveCandidate('reject');
+                    }}
                   />
                 ) : null}
-                <section className="utility-view" aria-label="Project controls">
-                  <h2>{projectName}</h2>
-                  <p>{message}</p>
-                  <div className="project-header__actions">
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() => void selectAndDispatch('saveAs')}
-                    >
-                      Save As
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() =>
-                        void dispatch({
-                          type: 'project.recoverCurrent',
-                          requestId: liveRequestId('recover'),
-                        })
-                      }
-                    >
-                      Recover Current
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() =>
-                        void dispatch({
-                          type: 'project.close',
-                          requestId: liveRequestId('close'),
-                        })
-                      }
-                    >
-                      Close project
-                    </button>
-                  </div>
-                </section>
+                {message !== 'Ready.' &&
+                  message !== 'Current is clean and ready.' &&
+                  message !== 'Current is loaded for playback.' && (
+                    <div className="workspace-toast" role="status">
+                      <span>{message}</span>
+                      <button
+                        type="button"
+                        aria-label="Dismiss notification"
+                        onClick={() => {
+                          setMessage('Ready.');
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                 {timeline !== null && playback !== null ? (
                   <>
                     <ArrangementMap
@@ -1825,8 +1922,16 @@ const LiveProjectWorkspace = () => {
                           solo: !soloTrackIds.has(trackId),
                         })
                       }
+                      onSeek={(tick) =>
+                        void sendPlayback({
+                          type: 'seek',
+                          tick,
+                        })
+                      }
                     />
                     <ToneConsole
+                      {...review.controls}
+                      notice={review.notice || undefined}
                       trackId={focusedTrackId}
                       muted={mutedTrackIds.has(focusedTrackId)}
                       soloed={soloTrackIds.has(focusedTrackId)}
@@ -1848,7 +1953,7 @@ const LiveProjectWorkspace = () => {
                   </>
                 ) : (
                   <section
-                    className="utility-view"
+                    className="utility-view utility-view--empty"
                     aria-label="Timeline empty state"
                   >
                     <p>
@@ -1877,3 +1982,23 @@ const LiveProjectWorkspace = () => {
 };
 export const App = () =>
   explicitFixtureMode ? <DemoApp /> : <LiveProjectWorkspace />;
+
+function providerStatus(
+  settings: ProviderSettings | null | undefined,
+  account: CodexAccountResult | undefined,
+): string {
+  if (settings === undefined) return 'Loading…';
+  if (settings === null) return 'Check settings';
+  if (settings.provider === 'custom') return 'Custom API';
+  if (settings.provider === 'local')
+    return settings.local?.engine === 'lmstudio' ? 'LM Studio' : 'Ollama';
+  if (!account) return 'Checking Codex…';
+  switch (account.status) {
+    case 'signed-in':
+      return 'Codex Account';
+    case 'signed-out':
+      return 'Sign in to Codex';
+    case 'error':
+      return 'Check Codex login';
+  }
+}

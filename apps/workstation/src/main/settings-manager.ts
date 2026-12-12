@@ -1,121 +1,128 @@
-import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AgentSettingsStore,
+  AgentSettingsError,
+  type AgentSettings as StoredSettings,
+} from '@agent-music/agent';
+import {
   isAgentSettings,
-  type AgentSettings,
+  type ProviderSettings,
 } from '../shared/settings-bridge.js';
 import type { CommandResult } from '../shared/shell-contracts.js';
 
-const getSettingsPath = (): string =>
-  join(homedir(), '.agent-music', 'settings.json');
-
-interface CanonicalModelConfig {
-  readonly id: string;
-  readonly endpoint: string;
-  readonly apiKey: string;
-  readonly model: string;
-}
-
-interface CanonicalAgentSettings {
-  readonly formatVersion: 1;
-  readonly activeModelConfigId: string;
-  readonly modelConfigs: readonly CanonicalModelConfig[];
-  readonly agent: {
-    readonly maxRepairAttempts: number;
-  };
-}
-
-const isCanonicalSettings = (
-  value: unknown,
-): value is CanonicalAgentSettings => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const v = value as Record<string, unknown>;
-  return (
-    v.formatVersion === 1 &&
-    typeof v.activeModelConfigId === 'string' &&
-    Array.isArray(v.modelConfigs) &&
-    v.modelConfigs.length > 0 &&
-    typeof v.agent === 'object' &&
-    v.agent !== null
+const store = () =>
+  new AgentSettingsStore(
+    join(
+      process.env.AGENT_MUSIC_HOME ?? join(homedir(), '.agent-music'),
+      'settings.json',
+    ),
   );
-};
 
-export const readAgentSettings = async (): Promise<AgentSettings | null> => {
+async function load(settings: AgentSettingsStore): Promise<StoredSettings> {
   try {
-    const raw = await fs.readFile(getSettingsPath(), 'utf8');
-    const parsed: unknown = JSON.parse(raw);
-    if (isCanonicalSettings(parsed)) {
-      const active =
-        parsed.modelConfigs.find((c) => c.id === parsed.activeModelConfigId) ??
-        parsed.modelConfigs[0];
-      if (!active) return null;
+    return await settings.read();
+  } catch (error) {
+    if (
+      error instanceof AgentSettingsError &&
+      error.code === 'SETTINGS_NOT_FOUND'
+    )
       return {
-        provider: active.endpoint.includes('api.openai.com')
-          ? 'openai'
-          : 'custom',
-        baseUrl: active.endpoint,
-        apiKey: active.apiKey,
-        model: active.model,
+        formatVersion: 1,
+        provider: 'codex',
+        activeModelConfigId: null,
+        modelConfigs: [],
+        agent: { maxRepairAttempts: 2 },
       };
-    }
-    if (isAgentSettings(parsed)) return parsed;
-    return null;
-  } catch (error: unknown) {
-    if (error !== null && typeof error === 'object' && 'code' in error) {
-      const code = (error as { code: string }).code;
-      if (code === 'ENOENT') return null;
-    }
-    // Failed to parse or read other than ENOENT
-    return null;
+    throw error;
   }
-};
+}
 
-export const writeAgentSettings = async (
-  settings: unknown,
-): Promise<CommandResult> => {
-  if (!isAgentSettings(settings)) {
-    return {
-      ok: false,
-      code: 'INVALID_SETTINGS',
-      userMessage: 'The provided settings are invalid.',
-    };
-  }
-
-  const canonical: CanonicalAgentSettings = {
-    formatVersion: 1,
-    activeModelConfigId: 'default',
-    modelConfigs: [
-      {
-        id: 'default',
-        endpoint: settings.baseUrl.trim(),
-        apiKey: settings.apiKey,
-        model: settings.model.trim(),
-      },
-    ],
-    agent: {
-      maxRepairAttempts: 2,
-    },
-  };
-
-  const settingsPath = getSettingsPath();
-  const dirPath = join(homedir(), '.agent-music');
-
+export async function readAgentSettings(): Promise<ProviderSettings | null> {
   try {
-    await fs.mkdir(dirPath, { recursive: true });
-    // Atomic write by writing to a .tmp file then renaming
-    const tempPath = `${settingsPath}.tmp`;
-    await fs.writeFile(tempPath, JSON.stringify(canonical, null, 2), 'utf8');
-    await fs.rename(tempPath, settingsPath);
+    const settings = await load(store());
+    const custom = settings.modelConfigs.find(
+      (c) => c.id === settings.activeModelConfigId,
+    );
+    const local = settings.local;
+    return {
+      provider: settings.provider ?? 'custom',
+      ...(custom
+        ? { custom: { baseUrl: custom.endpoint, model: custom.model } }
+        : {}),
+      ...(local
+        ? {
+            local: {
+              engine: local.engine,
+              baseUrl: local.endpoint,
+              model: local.model,
+            },
+          }
+        : {}),
+    };
+  } catch {
+    return null;
+  }
+}
 
+const invalid = (userMessage: string): CommandResult => ({
+  ok: false,
+  code: 'INVALID_SETTINGS',
+  userMessage,
+});
+
+export async function writeAgentSettings(
+  input: unknown,
+): Promise<CommandResult> {
+  if (!isAgentSettings(input))
+    return invalid('The provided settings are invalid.');
+  const settings = store();
+  try {
+    const current = await load(settings);
+    if (input.provider === 'codex') {
+      await settings.write({ ...current, provider: 'codex' });
+    } else if (input.provider === 'local') {
+      await settings.write({
+        ...current,
+        provider: 'local',
+        local: {
+          engine: input.engine,
+          endpoint: input.baseUrl,
+          model: input.model,
+        },
+      });
+    } else {
+      const id = current.activeModelConfigId ?? 'default';
+      const previous = current.modelConfigs.find((config) => config.id === id);
+      const endpoint = input.baseUrl.trim();
+      const apiKey =
+        input.apiKey.trim() ||
+        (previous?.endpoint === endpoint ? previous.apiKey : undefined);
+      if (!apiKey) return invalid('Enter an API key for this endpoint.');
+      const config = { ...previous, id, endpoint, apiKey, model: input.model };
+      const modelConfigs = previous
+        ? current.modelConfigs.map((item) => (item.id === id ? config : item))
+        : [config];
+      await settings.write({
+        ...current,
+        provider: 'custom',
+        activeModelConfigId: id,
+        modelConfigs,
+      });
+    }
     return { ok: true };
-  } catch (error: unknown) {
+  } catch (error) {
+    if (
+      error instanceof AgentSettingsError &&
+      error.code === 'SETTINGS_INVALID'
+    )
+      return invalid(
+        'Check the model, endpoint and saved settings. Local models require a loopback address.',
+      );
     return {
       ok: false,
       code: 'SETTINGS_WRITE_FAILED',
-      userMessage: `Failed to save settings: ${error instanceof Error ? error.message : String(error)}`,
+      userMessage: 'Could not save model provider settings.',
     };
   }
-};
+}

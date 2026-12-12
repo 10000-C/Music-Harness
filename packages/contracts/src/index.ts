@@ -2,6 +2,7 @@ export {
   isAgentCommand,
   isAgentCommandResult,
   isAgentEvent,
+  isTerminalAgentEvent,
   isAgentProcessCommand,
   isAgentProcessEvent,
 } from './agent.js';
@@ -23,6 +24,7 @@ export type {
   AgentCommandResult,
   AgentConversationMessage,
   AgentEvent,
+  AgentToolActivity,
   AgentExecutionId,
   AgentProcessCommand,
   AgentProcessEvent,
@@ -31,6 +33,9 @@ export type {
 } from './agent.js';
 export type {
   CandidateCommand,
+  SaveSoundCommand,
+  SoundEditSource,
+  SoundEdit,
   CandidateErrorCode,
   CandidateEvent,
   CandidateOperation,
@@ -111,3 +116,5 @@ export type {
   ProjectManifest,
   ProjectOpenState,
 } from './project.js';
+
+export * from './sound.js';

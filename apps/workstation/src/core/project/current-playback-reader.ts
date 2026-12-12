@@ -21,6 +21,7 @@ export class CurrentPlaybackReader {
     const current = await this.authority.readCleanCurrent();
     const compiled = compileComposition(
       canonicalizeExternalAbc(current.compositionSource),
+      current.soundConfig,
     );
     return {
       revision: current.currentRevision,

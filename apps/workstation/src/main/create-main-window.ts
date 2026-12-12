@@ -1,4 +1,4 @@
-import { BrowserWindow, session } from 'electron';
+import { BrowserWindow, dialog, session } from 'electron';
 import { join } from 'node:path';
 import { writeSmokeLog } from './smoke-log.js';
 
@@ -80,16 +80,28 @@ export const createMainWindow = (
     minWidth: 1080,
     minHeight: 720,
     useContentSize: true,
-    backgroundColor: '#060608',
+    backgroundColor: '#090a0d',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#060608',
-      symbolColor: '#a1a1aa',
+      color: '#090a0d',
+      symbolColor: '#8c94a8',
       height: 38,
     },
     webPreferences: secureWebPreferences(),
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'warning',
+      message: 'Discard unsaved sound changes?',
+      detail: 'Stay to save your sound as a candidate.',
+      buttons: ['Stay', 'Discard and leave'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    // In Electron, cancelling this event permits navigation after beforeunload blocked it.
+    if (choice === 1) event.preventDefault();
+  });
   window.setMenu(null); // Completely remove the ugly legacy Windows menu
   window.webContents.on('will-navigate', (event, url) => {
     // Allow same-origin navigation to the Vite dev server (HMR full reloads)

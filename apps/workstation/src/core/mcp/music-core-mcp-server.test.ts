@@ -525,7 +525,92 @@ describe('MusicCoreMcpHttpServer', () => {
     });
   });
 
-  it('serves exactly ten tools over real Streamable HTTP and delegates calls', async () => {
+  it('validates sound-only plans, task envelopes and absolute sound controls before delegation', async () => {
+    const { call, descriptor } = await makeServer();
+    const client = await connectMcpTestClient(
+      descriptor.endpoint,
+      descriptor.instanceToken,
+    );
+    const trackId = 'track.guitar';
+    const plan = {
+      operationId: '55555555-5555-4555-8555-555555555555',
+      summary: 'Adjust guitar sound only',
+      scope: { type: 'wholeProject', trackIds: [trackId] },
+      soundOnly: true,
+    };
+    const envelope = {
+      taskId,
+      projectId,
+      candidateId: '33333333-3333-4333-8333-333333333333',
+      baseRevision: 'abc123',
+      expectedScopeRevision: 0,
+    };
+    const target = { envelope, trackId };
+    const invalid = [
+      ['submitGenerationPlan', { ...plan, soundOnly: 'true' }],
+      [
+        'submitGenerationPlan',
+        {
+          ...plan,
+          scope: {
+            type: 'timeRange',
+            trackIds: [trackId],
+            startTick: 0,
+            endTick: 960,
+          },
+        },
+      ],
+      ['listSoundOptions', { trackId: 'unknown' }],
+      ['listSoundOptions', { path: 'file.sf3' }],
+      ['getTrackSound', { trackId }],
+      [
+        'getTrackSound',
+        { trackId, envelope: { ...envelope, path: 'unexpected' } },
+      ],
+      ['updateTrackSound', target],
+      ['updateTrackSound', { ...target, presetId: 'standard-kit' }],
+      ['updateTrackSound', { ...target, presetId: './file.sf3' }],
+      ['updateTrackSound', { ...target, brightness: 128 }],
+      ['updateTrackSound', { ...target, brightness: 70, volume: 12 }],
+      ['updateTrackMix', target],
+      ['updateTrackMix', { ...target, volume: -1 }],
+      ['updateTrackMix', { ...target, pan: 64.5 }],
+      ['updateTrackMix', { ...target, volume: 80, path: 'file.sf3' }],
+      ['updateTrackMix', { ...target, pan: 0, presetId: 'nylon-guitar' }],
+    ] as const;
+    const valid = [
+      ['submitGenerationPlan', plan],
+      ['listSoundOptions', {}],
+      ['getTrackSound', target],
+      [
+        'updateTrackSound',
+        { ...target, presetId: 'nylon-guitar', brightness: 0 },
+      ],
+      ['updateTrackSound', { ...target, brightness: 64 }],
+      ['updateTrackMix', { ...target, volume: 80, pan: 127 }],
+      ['updateTrackMix', { ...target, pan: 0 }],
+    ] as const;
+    try {
+      for (const [name, args] of invalid) {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
+      }
+      expect(call).not.toHaveBeenCalled();
+      for (const [name, args] of valid) {
+        const result = await client.callTool({ name, arguments: args });
+        expect(result.isError, result.content[0]?.text).not.toBe(true);
+        expect(call).toHaveBeenLastCalledWith(
+          name,
+          name === 'submitGenerationPlan' ? { ...args, projectId } : args,
+          expect.anything(),
+        );
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('serves the registered tools over real Streamable HTTP and delegates calls', async () => {
     const { call, descriptor } = await makeServer();
     const client = await connectMcpTestClient(
       descriptor.endpoint,

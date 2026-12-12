@@ -1,4 +1,4 @@
-import ABCJS from 'abcjs';
+import { loadStudioSoundFont } from '../opendaw-runtime/builtin-soundfont.js';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 import {
   isExportFileWriteResult,
@@ -8,7 +8,6 @@ import {
   type ExportFileWriteResult,
   type ExportPreparationResult,
 } from '../../shared/export-bridge.js';
-import { encodeAudioBufferToWav, type AudioBufferLike } from './wav-encoder.js';
 
 export interface CurrentExportPreparationBridge {
   prepareCurrentExport(): Promise<ExportPreparationResult>;
@@ -21,7 +20,7 @@ export interface CurrentExportFileBridge {
 }
 
 export interface CurrentWavRenderer {
-  render(canonicalAbc: string, signal?: AbortSignal): Promise<AudioBufferLike>;
+  render(midi: Uint8Array, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 export type CurrentExportOutcome =
@@ -142,14 +141,10 @@ export const createCurrentExportAdapter = ({
       if (format === 'midi') {
         bytes = new Uint8Array(prepared.midiFileBytes);
       } else {
-        const audioBuffer = await wavRenderer.render(
-          prepared.canonicalAbc,
-          signal,
-        );
+        bytes = await wavRenderer.render(prepared.midiFileBytes, signal);
         if (signal?.aborted) {
           return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
         }
-        bytes = encodeAudioBufferToWav(audioBuffer);
       }
     } catch (error: unknown) {
       if (
@@ -197,30 +192,39 @@ export const createCurrentExportAdapter = ({
   return { exportCurrent };
 };
 
-export const createAbcjsWavRenderer = (
-  options: {
-    readonly soundFontUrl?: string;
-  } = {},
-): CurrentWavRenderer => ({
-  async render(canonicalAbc, signal) {
-    if (signal?.aborted)
-      throw new DOMException('Export cancelled', 'AbortError');
-    const tune = ABCJS.parseOnly(canonicalAbc).at(0);
-    if (tune === undefined) throw new Error('Canonical ABC contains no tune.');
-    const synth = new ABCJS.synth.CreateSynth();
-    await synth.init({
-      visualObj: tune,
-      ...(options.soundFontUrl === undefined
-        ? {}
-        : { options: { soundFontUrl: options.soundFontUrl } }),
-    });
-    if (signal?.aborted)
-      throw new DOMException('Export cancelled', 'AbortError');
-    await synth.prime();
-    const audioBuffer = synth.getAudioBuffer();
-    if (audioBuffer === undefined) {
-      throw new Error('abcjs did not produce an audio buffer.');
+export const createStudioWavRenderer = (): CurrentWavRenderer => ({
+  async render(midi, signal) {
+    signal?.throwIfAborted();
+    const soundFont = await loadStudioSoundFont();
+    signal?.throwIfAborted();
+    const worker = new Worker(
+      new URL('./studio-wav.worker.ts', import.meta.url),
+      { type: 'module' },
+    );
+    const listeners = new AbortController();
+    try {
+      return await new Promise<Uint8Array>((resolve, reject) => {
+        const fail = () => {
+          reject(new Error('Studio WAV rendering failed'));
+        };
+        worker.onerror = fail;
+        worker.onmessageerror = fail;
+        worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+          if (data instanceof Uint8Array) resolve(data);
+          else fail();
+        };
+        signal?.addEventListener(
+          'abort',
+          () => {
+            reject(new DOMException('Export cancelled', 'AbortError'));
+          },
+          { once: true, signal: listeners.signal },
+        );
+        worker.postMessage({ midi, soundFont });
+      });
+    } finally {
+      listeners.abort();
+      worker.terminate();
     }
-    return audioBuffer;
   },
 });

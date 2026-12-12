@@ -4,7 +4,7 @@ import {
   createInitialCanonicalAbc,
 } from '../src/core/composition/index.js';
 import { createServiceSupervisor as createProductionServiceSupervisor } from '../src/main/service-supervisor/index.js';
-import type { ProjectId } from '@agent-music/contracts';
+import { isExportCommand, type ProjectId } from '@agent-music/contracts';
 import type {
   ManagedProcess,
   ManagedProcessAdapter,
@@ -123,6 +123,44 @@ describe('ServiceSupervisor', () => {
       requestId: 'close-1',
       sequence: 1,
     });
+  });
+  it('correlates export preparation with the active project and rejects interrupted requests', async () => {
+    const processes = adapter();
+    const supervisor = (active = createServiceSupervisor(processes));
+    await supervisor.start();
+    processes.emit('core', {
+      type: 'ready',
+      protocolVersion: 1,
+      service: 'core',
+    });
+    supervisor.trackActiveProject(agentProjectId);
+    const pending = supervisor.prepareCurrentExport();
+    const request = processes.sent.find(isExportCommand);
+    if (!request) throw new Error('No Core export request');
+    const result = {
+      projectId: agentProjectId,
+      currentRevision: 'r1',
+      canonicalAbc: 'X:1',
+      midiFileBytes: new Uint8Array([1]),
+    };
+    const response = {
+      type: 'export.prepared',
+      sequence: 1,
+      requestId: request.requestId,
+      result,
+    };
+    processes.emit('core', { ...response, requestId: 'unrelated' });
+    processes.emit('core', response);
+    await expect(pending).resolves.toEqual(result);
+    const stale = supervisor.prepareCurrentExport();
+    const second = processes.sent.filter(isExportCommand).at(-1);
+    supervisor.trackActiveProject(null);
+    processes.emit('core', { ...response, requestId: second?.requestId });
+    await expect(stale).rejects.toThrow(/active project/);
+    supervisor.trackActiveProject(agentProjectId);
+    const interrupted = supervisor.prepareCurrentExport();
+    processes.exit('core');
+    await expect(interrupted).rejects.toThrow(/restarted/);
   });
   it('routes a Current playback result only to its matching Core request', async () => {
     const processes = adapter();

@@ -352,6 +352,7 @@ export const buildCanonicalCompilation = (
 
   return {
     canonicalAbc,
+    defaultLength: parsed.defaultLength,
     totalTicks,
     tracks: builtTracks.map((built) => built.track),
     meterMap,

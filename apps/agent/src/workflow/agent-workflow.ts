@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type {
+  AgentToolActivity,
   AgentEvent,
   AgentExecutionId,
   AgentSessionId,
@@ -11,15 +13,27 @@ import type {
   TaskId,
 } from '@agent-music/contracts';
 
+import { describeError, type AgentLogger } from '../logging/index.js';
+import {
+  noopAgentDiagnostics,
+  type AgentDiagnostics,
+  type DiagnosticExecution,
+} from '../diagnostics/index.js';
+
 export interface AgentRuntimeResult {
   readonly stopReason: string;
 }
+
+export type RuntimeEvent =
+  | (AgentToolActivity & { readonly type: 'toolStatus' })
+  | { readonly type: 'reply'; readonly text: string }
+  | { readonly type: 'tool'; readonly name: string; readonly value: unknown };
 
 export interface AgentRuntimePort {
   stream(
     text: string | undefined,
     signal: AbortSignal,
-  ): AsyncGenerator<unknown, AgentRuntimeResult, undefined>;
+  ): AsyncGenerator<RuntimeEvent, AgentRuntimeResult, undefined>;
   dispose(): Promise<void>;
 }
 
@@ -30,6 +44,7 @@ export interface AgentRuntimeFactoryPort {
     options: {
       readonly repairMode: boolean;
       readonly instructions: string;
+      readonly diagnosticContext?: DiagnosticExecution;
     },
   ): Promise<AgentRuntimePort>;
 }
@@ -71,6 +86,9 @@ export interface AgentWorkflowDependencies {
   readonly operations?: OperationControlPort;
   readonly settings: RepairSettingsPort;
   readonly createExecutionId: () => AgentExecutionId;
+  readonly createInvocationId?: () => string;
+  readonly logger?: AgentLogger;
+  readonly diagnostics?: AgentDiagnostics;
 }
 
 export interface StartAgentExecutionInput {
@@ -91,7 +109,7 @@ type AgentWorkflowErrorCode =
   | 'TASK_BOOTSTRAP_INVALID'
   | 'REPAIR_LIMIT_EXCEEDED';
 
-class AgentWorkflowError extends Error {
+export class AgentWorkflowError extends Error {
   public constructor(
     public readonly code: AgentWorkflowErrorCode,
     message: string,
@@ -124,6 +142,7 @@ interface ActiveExecution {
   readonly operationIds: Set<OperationId>;
   invocationAbortController: AbortController | undefined;
   settlement: Promise<void>;
+  terminalStatus: 'completed' | 'failed' | 'cancelled' | undefined;
 }
 
 type InvocationOutcome =
@@ -139,59 +158,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isCancelRequested = (execution: ActiveExecution): boolean =>
   execution.cancelRequested;
-
-const textFromModelEvent = (event: unknown): string | undefined => {
-  if (!isRecord(event) || event.type !== 'modelStreamUpdateEvent') {
-    return undefined;
-  }
-  const modelEvent = event.event;
-  if (
-    !isRecord(modelEvent) ||
-    modelEvent.type !== 'modelContentBlockDeltaEvent' ||
-    !isRecord(modelEvent.delta) ||
-    modelEvent.delta.type !== 'textDelta' ||
-    typeof modelEvent.delta.text !== 'string'
-  ) {
-    return undefined;
-  }
-  return modelEvent.delta.text;
-};
-
-interface CompletedToolCall {
-  readonly name: string;
-  readonly value: unknown;
-}
-
-const completedToolCall = (event: unknown): CompletedToolCall | undefined => {
-  if (
-    !isRecord(event) ||
-    event.type !== 'afterToolCallEvent' ||
-    !isRecord(event.toolUse) ||
-    typeof event.toolUse.name !== 'string' ||
-    !isRecord(event.result) ||
-    event.result.status !== 'success' ||
-    !Array.isArray(event.result.content)
-  ) {
-    return undefined;
-  }
-
-  const textContent = event.result.content.find(
-    (item): item is Record<string, unknown> & { readonly text: string } =>
-      isRecord(item) && typeof item.text === 'string',
-  );
-  if (textContent === undefined) {
-    return undefined;
-  }
-
-  try {
-    return {
-      name: event.toolUse.name,
-      value: JSON.parse(textContent.text) as unknown,
-    };
-  } catch {
-    return undefined;
-  }
-};
 
 const operationViewFromToolResult = (
   value: unknown,
@@ -268,6 +234,11 @@ const executionInstructions = (
       `allowedOperations: ${taskContext.allowedOperations.join(', ')}`,
       'Use only this A3-authoritative Task context when constructing Task-bound MCP execution envelopes.',
     );
+  } else {
+    instructions.push(
+      'No confirmed Task for this turn. For an edit, start a fresh submitGenerationPlan with a new operationId. Do not reuse previous task envelopes or script variables.',
+      'To append bars, request wholeProject with all six tracks, read the current endTick, then resizeComposition to the absolute targetMeasureCount. Re-read the new range and write only the appended bars unless earlier edits were requested.',
+    );
   }
   if (validation !== undefined) {
     instructions.push(repairInstructions(validation));
@@ -294,6 +265,10 @@ export class AgentWorkflow {
   public constructor(
     private readonly dependencies: AgentWorkflowDependencies,
   ) {}
+
+  private get logger(): AgentLogger | undefined {
+    return this.dependencies.logger;
+  }
 
   public startExecution(
     input: StartAgentExecutionInput,
@@ -324,17 +299,56 @@ export class AgentWorkflow {
             },
       invocationAbortController: undefined,
       settlement: Promise.resolve(),
+      terminalStatus: undefined,
     };
     this.active = execution;
+    this.logger?.info('agent execution started', {
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+      executionId: execution.executionId,
+      promptChars: input.text.length,
+      hasBootstrapTask: execution.task !== undefined,
+    });
+    this.diagnostics.record({
+      type: 'execution.started',
+      executionId: execution.executionId,
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+    });
     execution.settlement = this.runExecution(execution, input.text).finally(
       () => {
         if (this.active === execution) {
           this.active = undefined;
         }
+        this.recordSettlement(execution, execution.terminalStatus ?? 'failed');
       },
     );
     void execution.settlement.catch(() => undefined);
     return executionId;
+  }
+
+  /**
+   * Resolves after the active execution's full settlement (including runtime
+   * disposal and rollback), not merely after its terminal event. Rejections are
+   * preserved for the caller that chose to observe them.
+   */
+  public async waitForIdle(): Promise<void> {
+    for (;;) {
+      const execution = this.active;
+      if (execution === undefined) {
+        return;
+      }
+      try {
+        await execution.settlement;
+      } catch {
+        // A rejected settlement is surfaced through the execution's terminal
+        // event; idleness itself only means the execution has fully unwound.
+      }
+    }
+  }
+
+  private get diagnostics(): AgentDiagnostics {
+    return this.dependencies.diagnostics ?? noopAgentDiagnostics;
   }
 
   public isRunning(projectId?: ProjectId): boolean {
@@ -423,6 +437,13 @@ export class AgentWorkflow {
               'Agent repair limit exceeded',
             );
           }
+          this.logger?.info('agent repair attempt scheduled', {
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            repairAttempt,
+            maxRepairAttempts,
+            validationIssues: outcome.validation.issues,
+          });
           repairMode = true;
           repairValidation = outcome.validation;
           prompt = undefined;
@@ -456,7 +477,10 @@ export class AgentWorkflow {
         return;
       }
 
-      await this.cancelPendingOperations(execution);
+      // Record the true cause before cleanup clears the pending task/operation
+      // state that explains it, then guarantee cleanup cannot swallow it.
+      this.logExecutionFailure(execution, error);
+      await this.cancelPendingOperationsSafely(execution);
       await this.rollbackActiveTask(execution);
       const normalized =
         error instanceof AgentWorkflowError
@@ -531,6 +555,15 @@ export class AgentWorkflow {
       abortController.abort();
     }
 
+    const diagnosticContext: DiagnosticExecution = {
+      executionId: execution.executionId,
+      invocationId: this.dependencies.createInvocationId?.() ?? randomUUID(),
+      repairMode,
+    };
+    this.diagnostics.record({
+      type: 'invocation.started',
+      context: diagnosticContext,
+    });
     const runtime = await this.dependencies.runtimeFactory.create(
       execution.projectId,
       execution.sessionId,
@@ -541,43 +574,75 @@ export class AgentWorkflow {
           taskContext,
           repairValidation,
         ),
+        diagnosticContext,
       },
     );
     let validationFailure: CandidateValidationReport | undefined;
+    const toolCalls: string[] = [];
 
     try {
       const stream = runtime.stream(prompt, abortController.signal);
       for (;;) {
         const next = await stream.next();
         if (next.done) {
+          const stopReason = next.value.stopReason;
+          this.diagnostics.record({
+            type: 'invocation.ended',
+            context: diagnosticContext,
+            stopReason,
+          });
+          this.dependencies.logger?.info('agent invocation finished', {
+            projectId: execution.projectId,
+            executionId: execution.executionId,
+            repairMode,
+            stopReason,
+            toolCalls,
+            hasPendingTask: execution.task !== undefined,
+            pendingOperationIds: [...execution.operationIds],
+            ...(validationFailure === undefined
+              ? {}
+              : { validationIssues: validationFailure.issues }),
+          });
           if (validationFailure !== undefined) {
             return {
               kind: 'validationFailed',
               validation: validationFailure,
             };
           }
-          return next.value.stopReason === 'cancelled'
+          return stopReason === 'cancelled'
             ? { kind: 'cancelled' }
             : { kind: 'completed' };
         }
 
-        const text = textFromModelEvent(next.value);
-        if (text !== undefined) {
+        if (next.value.type === 'toolStatus') {
+          execution.emit({
+            type: 'agent.toolStatus',
+            projectId: execution.projectId,
+            sessionId: execution.sessionId,
+            executionId: execution.executionId,
+            callId: `${diagnosticContext.invocationId}:${next.value.callId}`,
+            toolName: next.value.toolName,
+            status: next.value.status,
+          });
+          continue;
+        }
+        if (next.value.type === 'reply') {
           execution.emit({
             type: 'agent.textDelta',
             projectId: execution.projectId,
             sessionId: execution.sessionId,
             executionId: execution.executionId,
-            text,
+            text: next.value.text,
           });
+          continue;
         }
-
-        const toolCall = completedToolCall(next.value);
+        const toolCall = next.value;
+        toolCalls.push(toolCall.name);
         if (
-          toolCall?.name === 'submitGenerationPlan' ||
-          toolCall?.name === 'requestScopeExtension' ||
-          toolCall?.name === 'getOperation' ||
-          toolCall?.name === 'cancelOperation'
+          toolCall.name === 'submitGenerationPlan' ||
+          toolCall.name === 'requestScopeExtension' ||
+          toolCall.name === 'getOperation' ||
+          toolCall.name === 'cancelOperation'
         ) {
           const operation = operationViewFromToolResult(toolCall.value);
           if (operation !== undefined) {
@@ -591,7 +656,7 @@ export class AgentWorkflow {
           }
           continue;
         }
-        if (toolCall?.name !== 'finishTask') {
+        if (toolCall.name !== 'finishTask') {
           continue;
         }
 
@@ -610,6 +675,44 @@ export class AgentWorkflow {
       execution.invocationAbortController = undefined;
       await runtime.dispose();
     }
+  }
+
+  /**
+   * Failure-path cleanup. A throw here would skip `emitFailed` and leave the
+   * renderer with an execution that never terminates, so it is logged and
+   * contained rather than propagated.
+   */
+  private async cancelPendingOperationsSafely(
+    execution: ActiveExecution,
+  ): Promise<void> {
+    try {
+      await this.cancelPendingOperations(execution);
+    } catch (error) {
+      this.dependencies.logger?.error('agent operation cleanup failed', {
+        projectId: execution.projectId,
+        executionId: execution.executionId,
+        pendingOperationIds: [...execution.operationIds],
+        error: describeError(error),
+      });
+    }
+  }
+
+  private logExecutionFailure(
+    execution: ActiveExecution,
+    error: unknown,
+  ): void {
+    this.dependencies.logger?.error('agent execution failed', {
+      projectId: execution.projectId,
+      sessionId: execution.sessionId,
+      executionId: execution.executionId,
+      code:
+        error instanceof AgentWorkflowError
+          ? error.code
+          : 'AGENT_EXECUTION_FAILED',
+      pendingTask: execution.task,
+      pendingOperationIds: [...execution.operationIds],
+      error: describeError(error),
+    });
   }
 
   private async cancelPendingOperations(
@@ -636,6 +739,12 @@ export class AgentWorkflow {
     try {
       await this.dependencies.rollback.cancelTask(task);
     } catch (error) {
+      this.dependencies.logger?.error('agent task rollback failed', {
+        projectId: execution.projectId,
+        executionId: execution.executionId,
+        task,
+        error: describeError(error),
+      });
       this.emitFailed(
         execution,
         'TASK_ROLLBACK_FAILED',
@@ -650,6 +759,7 @@ export class AgentWorkflow {
     execution: ActiveExecution,
     status: 'completed' | 'cancelled',
   ): void {
+    execution.terminalStatus = status;
     execution.emit(
       status === 'completed'
         ? {
@@ -672,6 +782,7 @@ export class AgentWorkflow {
     code: string,
     message: string,
   ): void {
+    execution.terminalStatus = 'failed';
     execution.emit({
       type: 'agent.executionFailed',
       projectId: execution.projectId,
@@ -679,6 +790,17 @@ export class AgentWorkflow {
       executionId: execution.executionId,
       code,
       message,
+    });
+  }
+
+  private recordSettlement(
+    execution: ActiveExecution,
+    status: 'completed' | 'failed' | 'cancelled',
+  ): void {
+    this.diagnostics.record({
+      type: 'execution.settled',
+      executionId: execution.executionId,
+      status,
     });
   }
 }

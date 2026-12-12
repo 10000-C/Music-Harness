@@ -4,8 +4,43 @@
 
 An agent-first music workstation for structured, controllable, and editable composition.
 
+A **local-first, agent-first desktop music creation workstation**. You describe a musical idea in natural language; an agent, constrained by a local MCP tool surface, creates and edits a structured composition. The [ABC](https://abcnotation.com/) score owns the notes. `sound-config.json` owns each track’s instrument, volume, brightness, and pan.
+
+The desktop runs a pinned copy of Codex CLI for chat. See the [product direction](docs/product/music-workspace-direction.md) for the proposed cross-device workspace and audio tools.
+
 > **Think Claude Code for music:** describe an intent, let the agent edit a structured project, audition the candidate, then accept or reject the change.
 
+- **Electron desktop app** (Windows 10/11 first) with a **React + TypeScript** renderer.
+- The renderer talks to a **core service** (a separate child process) over typed IPC — not directly to the filesystem or Git.
+- The core service owns the music domain: compositions are stored as a single canonical `composition.abc`, and edits are staged through a **Candidate → Task → Git worktree** transaction model before being accepted as the new `Current`.
+- Current and Candidate use SpessaSynth with a local 42-preset [FluidR3 GM SoundFont](apps/workstation/src/renderer/public/soundfonts/FluidR3-LICENSE.txt). The same MIDI and SoundFont drive offline stereo WAV export from saved Current. Mute and Solo affect monitoring only.
+- The **agent service** runs `codex exec` with the local Music Core MCP server. Each chat binds to one Codex thread on its first turn.
+
+## Change a track sound
+
+1. Select a track. Click its instrument name to search the local library. Melodic tracks can use all 36 pitched presets, with their own family first. Drums use six kits on channel 10.
+2. Click **Preview** to hear a short example, even on an empty track. During playback, changing the instrument affects upcoming notes. Use **Volume**, **Brightness**, and **Pan** to adjust the sound. The defaults are 100, 64, and 64 on a 0–127 scale. **Undo draft** restores the auditioned version without a Git write.
+3. Select **Save as candidate**. If a candidate already exists, select **Candidate** before editing and use **Update candidate**. This preserves its arrangement. Compare **Current** and **Candidate** at the same playhead position.
+4. **Apply to Current** saves all proposed changes together. **Discard** drops the entire candidate. Exports and Save As use the accepted Current only.
+
+Try asking Codex: “Switch just the guitar to nylon, reduce its volume by 20%, and leave all notes alone.” Sound-only plans use `soundOnly: true` and `wholeProject` with only the selected track IDs. The four tools are `listSoundOptions`, `getTrackSound`, `updateTrackSound`, and `updateTrackMix`.
+
+Old projects with no sound file use the original defaults without changing the checkout on open. The first accepted sound change adds the file. External MIDI players can interpret CC7, CC74, and CC10 differently. Use WAV to share the rendered sound.
+
+## Default instruments
+
+| Track   | MIDI channel | GM program (zero-based) | Preset          |
+| ------- | -----------: | ----------------------: | --------------- |
+| Drums   |           10 |                       0 | Standard Kit    |
+| Bass    |            1 |                      33 | Fingered Bass   |
+| Guitar  |            2 |                      27 | Clean Guitar    |
+| Piano   |            3 |                       0 | Grand Piano     |
+| Strings |            4 |                      48 | String Ensemble |
+| Winds   |            5 |                      73 | Flute           |
+
+The drum track uses GM percussion pitches. In C major, `C,,` plays the kick, `D,,` the snare and `^F,,` the closed hi-hat. MIDI files carry bank and program events, not samples. External players use their own sound banks.
+
+The app ships `studio.sf3`. To rebuild it, extract `FluidR3_GM.sf2` from the Debian package linked in the license notice. With FFmpeg and libvorbis installed, run `pnpm exec tsx apps/workstation/src/dev/build-studio-soundfont.ts /path/to/FluidR3_GM.sf2` from the repository root.
 <p align="left">
   <a href="#license"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows_10%2F11_First-0078D6?logo=windows&logoColor=white" alt="Platform: Windows First" />
@@ -29,7 +64,7 @@ User Intent (Natural Language)
    Bounded Task Scope (UI-Selected Measures & Tracks)
                │
                ▼
-   Agent Runtime (Strands Engine + Music Style Skills)
+   Codex CLI Agent Runtime
                │
                ▼
    Music Core MCP Tools (Constrained Musical Mutation Surface)
@@ -55,18 +90,19 @@ User Intent (Natural Language)
 
 ### Comparison & Problem Space
 
-| Dimension | Traditional DAWs & DAW-MCPs (Ableton, Logic, Cubase) | End-to-End Generative AI (Suno, Udio) | **Lie (The Music Harness)** |
-| :--- | :--- | :--- | :--- |
-| **Representation** | Complex project state & plugin-specific formats | Primarily rendered audio outputs | **Project Canonical ABC Profile (structured text)** |
-| **AI Interaction** | External scripting overhead & GUI automation constraints | Prompt-in, flattened-waveform-out | **Constrained, domain-specific MCP tool surface** |
-| **Edit Control** | Manual routing overhead; high barrier to entry | Limited fine-grained structural editing | **UI Task Scope restricts edits to designated measures/tracks** |
-| **State Management**| Local undo history | Generation-oriented revision workflow | **Git-backed `Current` vs `Candidate` isolation** |
-| **Verification** | Manual auditioning for errors | Output-level issues often require regeneration or external audio editing | **Deterministic syntax & duration checks with agent self-repair** |
-| **Portability** | Proprietary project formats & plugin dependencies | Primarily rendered audio output | **Multi-track Standard MIDI (.mid) & rendered WAV export** |
+| Dimension            | Traditional DAWs & DAW-MCPs (Ableton, Logic, Cubase)     | End-to-End Generative AI (Suno, Udio)                                    | **Lie (The Music Harness)**                                       |
+| :------------------- | :------------------------------------------------------- | :----------------------------------------------------------------------- | :---------------------------------------------------------------- |
+| **Representation**   | Complex project state & plugin-specific formats          | Primarily rendered audio outputs                                         | **Project Canonical ABC Profile (structured text)**               |
+| **AI Interaction**   | External scripting overhead & GUI automation constraints | Prompt-in, flattened-waveform-out                                        | **Constrained, domain-specific MCP tool surface**                 |
+| **Edit Control**     | Manual routing overhead; high barrier to entry           | Limited fine-grained structural editing                                  | **UI Task Scope restricts edits to designated measures/tracks**   |
+| **State Management** | Local undo history                                       | Generation-oriented revision workflow                                    | **Git-backed `Current` vs `Candidate` isolation**                 |
+| **Verification**     | Manual auditioning for errors                            | Output-level issues often require regeneration or external audio editing | **Deterministic syntax & duration checks with agent self-repair** |
+| **Portability**      | Proprietary project formats & plugin dependencies        | Primarily rendered audio output                                          | **Multi-track Standard MIDI (.mid) & rendered WAV export**        |
 
 ### Core Philosophy: The Music Harness
 
 Lie does not treat AI as a monolithic audio generator. Instead, it provides an **agentic music harness**:
+
 - The human creator directs **what** to compose via natural language and defines **where** to compose via timeline UI selection.
 - The language model reasons about harmony, arrangement, and groove, but is restricted to a **constrained MCP tool surface with explicit authorization boundaries**.
 - Project mutations are validated deterministically, audited in an isolated workspace, and merged into the project only upon explicit user acceptance.
@@ -76,13 +112,17 @@ Lie does not treat AI as a monolithic audio generator. Instead, it provides an *
 ## Key Features
 
 ### 1. Project Canonical ABC Profile
+
 Musical compositions are stored in a canonicalized ABC profile defined by Lie. This structured, text-based representation serves as the single source of truth from which all downstream artifacts are deterministically derived:
+
 - Multi-track Standard MIDI (`.mid`) files
 - Playback engine runtime states (openDAW / SpessaSynth)
 - Rendered audio exports (`.wav`)
 
 ### 2. Opinionated Six-Role Arrangement Model
+
 To maintain a clear, intentionally constrained arrangement model, the current workstation scope organizes projects around a fixed six-role ensemble:
+
 - 🥁 `track.drums`: Rhythmic foundation, groove, velocity dynamics, and fills
 - 🎸 `track.bass`: Harmonic root motion and rhythmic anchor
 - 🎸 `track.guitar`: Rhythmic comping, riffs, arpeggios, and lead lines
@@ -91,19 +131,24 @@ To maintain a clear, intentionally constrained arrangement model, the current wo
 - 🎷 `track.winds`: Melodic accents, solo lines, and horn stabs
 
 ### 3. Scope-Constrained Editing (Bounded Task Scope)
+
 When the user highlights specific measures and tracks on the timeline, that selection establishes an explicit authorization boundary (**Task Scope**):
-- The Agent is authorized to modify *only* the designated tracks and time range.
+
+- The Agent is authorized to modify _only_ the designated tracks and time range.
 - The Agent cannot alter measures or tracks outside this active scope.
 - If broader modifications are required, the Agent must request a `requestScopeExtension` operation, which requires explicit user approval before execution.
 
 ### 4. Candidate Transactions & A/B Audition
+
 - **Stable Current Baseline:** The verified baseline composition remains untouched during agent execution.
 - **Isolated Candidate:** The Agent stages mutations inside an isolated Git worktree branch (`Candidate`).
 - **A/B Audition:** The user can switch playback between the stable `Current` state and the proposed `Candidate` state inside the desktop shell.
 - **Accept / Reject Workflow:** Accepting advances the project to the new revision; rejecting cleanly discards the candidate worktree without project state leakage.
 
 ### 5. Deterministic Validation & Autonomous Self-Repair
+
 Before a candidate reaches user audition, it passes through an automated validation engine:
+
 - **Barline & Duration Checks:** Verifies that every voice strictly matches the tick duration dictated by the project meter.
 - **Tie-Chain Integrity:** Confirms tied notes resolve to matching pitches across measure boundaries.
 - **MIDI Parameter Boundaries:** Enforces velocity bounds (`1–127`) and pitch ranges.
@@ -111,6 +156,7 @@ Before a candidate reaches user audition, it passes through an automated validat
 - **Structured Error Feedback:** Syntax and tick discrepancy errors are returned to the Agent as structured diagnostics, enabling autonomous self-repair cycles before user evaluation.
 
 ### 6. Portable Outputs
+
 - Export multi-track **Standard MIDI** files for further arrangement and production in external DAWs.
 - Export rendered **WAV** audio stems directly from the desktop workstation.
 
@@ -129,7 +175,7 @@ Lie is structured as a decoupled, multi-process desktop system to maintain respo
 └───────────────┬────────────────────────────────────────┬───────────────┘
                 │                                        │
 ┌───────────────▼────────────────┐      ┌────────────────▼───────────────┐
-│       React 19 Renderer        │      │     Agent Runtime (Strands)    │
+│       React Renderer           │      │   Codex CLI Agent Runtime      │
 │  - Multi-track Timeline UI     │      │  - Agentic Workflow Engine     │
 │  - Transport & A/B Audition    │      │  - LLM Prompt & Reasoning Loop │
 │  - openDAW / SpessaSynth SF2   │      │  - Style Skill Loader          │
@@ -151,18 +197,18 @@ The Agent is not exposed filesystem, shell, or raw Git tools. All queries and mu
 
 Authoritative schemas are defined in [`packages/contracts/src/mcp.ts`](packages/contracts/src/mcp.ts) and implemented in [`apps/workstation/src/core/mcp/music-core-mcp-server.ts`](apps/workstation/src/core/mcp/music-core-mcp-server.ts). The current implementation exposes 10 domain-specific tools:
 
-| MCP Tool Name | Functionality & Constraints |
-| :--- | :--- |
-| `getTaskContext` | Reads active candidate task context, task ID, and scope parameters. |
-| `getScopedComposition` | Returns canonical ABC fragments strictly inside the authorized Task Scope. |
-| `submitGenerationPlan` | Registers a multi-step composition roadmap for initial user review. |
-| `requestScopeExtension` | Submits an asynchronous operation to request expanded track/bar permissions. |
-| `getOperation` | Polls the authoritative status of long-running operations (plans/extensions). |
-| `cancelOperation` | Explicitly retracts a pending scope or plan operation. |
-| `replaceScopedMusic` | Writes validated voice fragments exclusively into the authorized track/time window. |
-| `updateMusicalProperties`| Updates global meter and initial tempo at Tick-0 authority. |
-| `resizeComposition` | Adjusts project measure count (decoupled from write authorization). |
-| `finishTask` | Runs final preflight validation and seals the Candidate for user audition. |
+| MCP Tool Name             | Functionality & Constraints                                                         |
+| :------------------------ | :---------------------------------------------------------------------------------- |
+| `getTaskContext`          | Reads active candidate task context, task ID, and scope parameters.                 |
+| `getScopedComposition`    | Returns canonical ABC fragments strictly inside the authorized Task Scope.          |
+| `submitGenerationPlan`    | Registers a multi-step composition roadmap for initial user review.                 |
+| `requestScopeExtension`   | Submits an asynchronous operation to request expanded track/bar permissions.        |
+| `getOperation`            | Polls the authoritative status of long-running operations (plans/extensions).       |
+| `cancelOperation`         | Explicitly retracts a pending scope or plan operation.                              |
+| `replaceScopedMusic`      | Writes validated voice fragments exclusively into the authorized track/time window. |
+| `updateMusicalProperties` | Updates global meter and initial tempo at Tick-0 authority.                         |
+| `resizeComposition`       | Adjusts project measure count (decoupled from write authorization).                 |
+| `finishTask`              | Runs final preflight validation and seals the Candidate for user audition.          |
 
 ---
 
@@ -188,10 +234,10 @@ Music-Harness/
 │   │   └── src/
 │   │       ├── main/             # Electron main process & service supervisor
 │   │       ├── preload/          # Secure IPC context bridge
-│   │       ├── renderer/         # React 19 UI (timeline, transport, agent panel)
+│   │       ├── renderer/         # React UI (timeline, transport, agent panel, playback)
 │   │       ├── core/             # Music core: ABC engine, Git transactions, MCP tools
 │   │       └── shared/           # Typed IPC contracts and bridges
-│   └── agent/                    # Agent runtime (Strands framework + MCP client)
+│   └── agent/                    # Agent runtime (isolated Codex CLI + MCP)
 ├── packages/
 │   └── contracts/                # Cross-boundary domain schemas, IPC types & MCP schemas
 ├── music-style-skills/           # Decoupled genre style knowledge bases
@@ -212,6 +258,7 @@ Music-Harness/
 ### Installation
 
 1. **Clone the repository:**
+
    ```bash
    git clone https://github.com/10000-C/Music-Harness.git
    cd Music-Harness
@@ -233,7 +280,27 @@ To start the Electron application in development mode:
 pnpm --filter @agent-music/workstation dev
 ```
 
-To run with the **real Music Core service** (enabling project creation, Git worktrees, and ABC compilation):
+This starts electron-vite in dev mode: it builds the main/preload processes, serves the renderer at `http://localhost:5173`, and opens the Electron window.
+
+There are three service-fleet modes, selected by environment variables (see [`service-entry-resolver.ts`](apps/workstation/src/main/service-entry-resolver.ts)):
+
+| Mode                              | Env vars                      | core (project) service            | agent service            |
+| --------------------------------- | ----------------------------- | --------------------------------- | ------------------------ |
+| UI-only (default `pnpm dev`)      | `AGENT_MUSIC_FAKE_SERVICES=1` | fake stub                         | fake stub                |
+| Real core + fake agent            | `AGENT_MUSIC_FAKE_AGENT=1`    | real project service + MCP server | fake stub                |
+| Full real stack (`pnpm dev:real`) | _(none)_                      | real project service + MCP server | isolated Codex CLI + MCP |
+
+The default `dev` script uses `AGENT_MUSIC_FAKE_SERVICES=1`, so **both** services are stubs — the UI renders, but `project.create` and other core commands are silently dropped.
+
+Open **Model provider** on the welcome screen or **Settings** in a project. Choose a provider and select **Save Changes**:
+
+- **Account** uses the app's own Codex login. Select **Sign in with ChatGPT** to open the browser. Alternatively run `pnpm --filter @agent-music/agent codex:login` from the repository root. The CLI uses `~/.agent-music/codex`, not your terminal's `~/.codex`.
+- **Custom API** uses a model, API base URL and key. Leave the key blank to reuse it at the same URL. Changing URLs requires a new key. Keys are stored in the local `settings.json`, not in the project. Existing API-only settings select this mode until you change it.
+- **Local Model** connects to an already running Ollama or LM Studio server on loopback. Enter an installed model name. The app neither downloads models nor forwards the saved API key to the local server.
+
+Both API modes need streaming `POST /v1/responses` with tool support. Switching preserves saved profiles and does not fall back to another provider on failure. The next message in an existing chat can send its history to the new provider. Start a new chat to keep that context separate. Older threads originally created with the built-in `openai` provider can only resume in Account mode.
+
+To run with the **real Music Core service** (enabling project creation, Git worktrees, and ABC compilation) and a stub agent:
 
 ```bash
 # Bash / Zsh
@@ -250,11 +317,15 @@ electron-vite dev
 ### Common Gotchas
 
 #### VS Code Terminal (`ELECTRON_RUN_AS_NODE`)
+
 If launching from VS Code's integrated terminal results in:
+
 ```
 SyntaxError: The requested module 'electron' does not provide an export named 'BrowserWindow'
 ```
+
 VS Code injects `ELECTRON_RUN_AS_NODE=1` into child terminal environments. Unset it before running:
+
 ```bash
 # Bash / Zsh
 unset ELECTRON_RUN_AS_NODE
@@ -271,24 +342,24 @@ pnpm --filter @agent-music/workstation dev
 
 ### Root Workspace
 
-| Command | Description |
-| :--- | :--- |
-| `pnpm check` | Runs full CI checks (`format:check` + `lint` + `typecheck` + `test`) |
-| `pnpm typecheck` | TypeScript type checking across all workspace packages |
-| `pnpm lint` | Runs ESLint |
-| `pnpm format` | Auto-formats code with Prettier |
-| `pnpm test` | Executes workspace test suite via Vitest |
+| Command          | Description                                                          |
+| :--------------- | :------------------------------------------------------------------- |
+| `pnpm check`     | Runs full CI checks (`format:check` + `lint` + `typecheck` + `test`) |
+| `pnpm typecheck` | TypeScript type checking across all workspace packages               |
+| `pnpm lint`      | Runs ESLint                                                          |
+| `pnpm format`    | Auto-formats code with Prettier                                      |
+| `pnpm test`      | Executes workspace test suite via Vitest                             |
 
 ### Workstation (`apps/workstation`)
 
-| Command | Description |
-| :--- | :--- |
-| `pnpm dev` | Starts Electron workstation in dev mode |
-| `pnpm dev:renderer` | Runs only the Vite renderer server |
-| `pnpm build` | Production build via electron-vite |
-| `pnpm test` | Runs workstation unit and integration tests |
-| `pnpm smoke:shell` | Desktop shell smoke test suite |
-| `pnpm smoke:spessasynth` | SpessaSynth playback smoke test suite |
+| Command                  | Description                                 |
+| :----------------------- | :------------------------------------------ |
+| `pnpm dev`               | Starts Electron workstation in dev mode     |
+| `pnpm dev:renderer`      | Runs only the Vite renderer server          |
+| `pnpm build`             | Production build via electron-vite          |
+| `pnpm test`              | Runs workstation unit and integration tests |
+| `pnpm smoke:shell`       | Desktop shell smoke test suite              |
+| `pnpm smoke:spessasynth` | SpessaSynth playback smoke test suite       |
 
 ---
 
@@ -304,6 +375,7 @@ pnpm --filter @agent-music/workstation dev
 ## Contributing
 
 Contributions are welcome! Please ensure:
+
 1. All changes pass `pnpm check`.
 2. Any music mutation preserves the canonical ABC invariants and permission boundaries.
 3. Commit messages follow conventional commit guidelines.

@@ -85,6 +85,8 @@ describe('CandidateCleanupManager', () => {
       create: () => unsupported(),
       readAuthority: () => unsupported(),
       writeComposition: () => unsupported(),
+      readCheckpoint: unsupported,
+      writeSoundConfig: unsupported,
       inspectChanges: () => unsupported(),
       createCheckpoint: () => unsupported(),
       resetTo: () => unsupported(),

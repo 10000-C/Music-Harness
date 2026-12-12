@@ -4,12 +4,17 @@ import type {
   CandidateRecoveryReport,
   CandidateView,
   TaskContextView,
+  SaveSoundCommand,
 } from '@agent-music/contracts';
 
-import { candidateErrorPayload } from './candidate-error.js';
-import type { CandidateControlPort } from './candidate-transaction.js';
+import { CandidateError, candidateErrorPayload } from './candidate-error.js';
+import type {
+  CandidateControlPort,
+  CandidateAgentPort,
+} from './candidate-transaction.js';
 
-export type CandidateControlHandlerPort = CandidateControlPort;
+export type CandidateControlHandlerPort = CandidateControlPort &
+  Pick<CandidateAgentPort, 'updateTrackSound' | 'finishTask'>;
 
 export interface CandidateReconciliationOutcome {
   readonly report: CandidateRecoveryReport;
@@ -17,15 +22,27 @@ export interface CandidateReconciliationOutcome {
 }
 
 export class CandidateIpcHandler {
-  private sequence = 0;
-
-  public constructor(private readonly control: CandidateControlHandlerPort) {}
+  /**
+   * Every Candidate/Task wire event must share one monotonic sequence space
+   * with the pushed `onStateChange` events, or the Renderer (which drops any
+   * event whose sequence is not greater than the last it applied) will discard
+   * one source's events as stale. The allocator is therefore required — Core
+   * injects its single counter — and this handler never keeps a private one.
+   */
+  public constructor(
+    private readonly control: CandidateControlHandlerPort,
+    private readonly allocateSequence: () => number,
+  ) {}
 
   public async handle(
     command: CandidateCommand,
   ): Promise<readonly CandidateEvent[]> {
     try {
       switch (command.type) {
+        case 'candidate.saveSound': {
+          const candidate = await this.saveSound(command);
+          return [this.candidateChanged(command.requestId, candidate)];
+        }
         case 'candidate.startTask': {
           const task = await this.control.startTask({
             projectId: command.projectId,
@@ -108,6 +125,41 @@ export class CandidateIpcHandler {
     }
   }
 
+  private async saveSound(command: SaveSoundCommand): Promise<CandidateView> {
+    const task = await this.control.startTask({
+      projectId: command.projectId,
+      expected: command.expected,
+      soundOnly: true,
+      scope: {
+        type: 'wholeProject',
+        trackIds: command.edits.map((edit) => edit.trackId),
+      },
+    });
+    const { taskId, projectId, candidateId, baseRevision, scopeRevision } =
+      task;
+    const envelope = {
+      taskId,
+      projectId,
+      candidateId,
+      baseRevision,
+      expectedScopeRevision: scopeRevision,
+    };
+    try {
+      for (const edit of command.edits)
+        await this.control.updateTrackSound({ envelope, ...edit });
+      const result = await this.control.finishTask(envelope);
+      if (!result.validation.valid)
+        throw new CandidateError(
+          'VALIDATION_FAILED',
+          'Sound draft validation failed.',
+        );
+      return result.candidate;
+    } catch (error) {
+      await this.control.cancelTask({ taskId, projectId, candidateId });
+      throw error;
+    }
+  }
+
   public async reconcileProjectResources(
     requestId: string,
   ): Promise<CandidateReconciliationOutcome> {
@@ -126,8 +178,7 @@ export class CandidateIpcHandler {
   }
 
   private nextSequence(): number {
-    this.sequence += 1;
-    return this.sequence;
+    return this.allocateSequence();
   }
 
   private taskChanged(

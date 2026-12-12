@@ -24,6 +24,8 @@ import {
 import { isOperationControlCommand } from '../shared/operation-bridge.js';
 import { chooseExportPath, chooseProjectDirectory } from './desktop-dialogs.js';
 import { AtomicExportFileWriter } from './export-file-writer.js';
+import { isCodexAccountAction } from '../shared/settings-bridge.js';
+import { CodexAccount } from './codex-account.js';
 import { readAgentSettings, writeAgentSettings } from './settings-manager.js';
 import { isServiceFleetSnapshot } from '../shared/service-status.js';
 import type { ServiceSupervisor } from './service-supervisor/index.js';
@@ -196,18 +198,8 @@ export const registerShellIpc = (
     },
   );
   ipcMain.handle(shellIpcChannels.exportPrepare, async () => {
-    const candidate = supervisor as ServiceSupervisor & {
-      prepareCurrentExport?: () => Promise<unknown>;
-    };
-    if (typeof candidate.prepareCurrentExport !== 'function') {
-      return {
-        ok: false,
-        code: 'A5_UNAVAILABLE',
-        userMessage: 'Current export preparation is not ready yet.',
-      };
-    }
     try {
-      const result = await candidate.prepareCurrentExport();
+      const result = await supervisor.prepareCurrentExport();
       return isPreparedCurrentExport(result)
         ? { ok: true, result }
         : {
@@ -383,7 +375,7 @@ export const registerShellIpc = (
   );
   ipcMain.handle(
     shellIpcChannels.operationState,
-    async (_event, projectId: unknown) => {
+    (_event, projectId: unknown) => {
       if (!isProjectId(projectId)) {
         return {
           ok: false as const,
@@ -401,23 +393,20 @@ export const registerShellIpc = (
       };
     },
   );
-  ipcMain.handle(
-    shellIpcChannels.operation,
-    async (_event, command: unknown) => {
-      if (!isOperationControlCommand(command)) {
-        return {
-          ok: false as const,
-          code: 'INVALID_OPERATION_COMMAND',
-          userMessage: 'Invalid operation command.',
-        };
-      }
+  ipcMain.handle(shellIpcChannels.operation, (_event, command: unknown) => {
+    if (!isOperationControlCommand(command)) {
       return {
         ok: false as const,
-        code: 'OPERATION_NOT_FOUND',
-        userMessage: 'The requested operation was not found.',
+        code: 'INVALID_OPERATION_COMMAND',
+        userMessage: 'Invalid operation command.',
       };
-    },
-  );
+    }
+    return {
+      ok: false as const,
+      code: 'OPERATION_NOT_FOUND',
+      userMessage: 'The requested operation was not found.',
+    };
+  });
   ipcMain.handle(shellIpcChannels.playback, async () => {
     try {
       const result = await supervisor.readCurrentPlayback();
@@ -506,6 +495,16 @@ export const registerShellIpc = (
       };
     }
   });
+  const account = new CodexAccount();
+  ipcMain.handle(shellIpcChannels.codexAccount, (event, action: unknown) => {
+    if (
+      event.sender !== window.webContents ||
+      event.senderFrame !== window.webContents.mainFrame ||
+      !isCodexAccountAction(action)
+    )
+      return { status: 'error', message: 'Invalid account request.' };
+    return account.run(action);
+  });
   ipcMain.handle(shellIpcChannels.settingsRead, async () => {
     return await readAgentSettings();
   });
@@ -532,7 +531,7 @@ export const registerShellIpc = (
   const onDidFinishLoad = () => {
     forwardSnapshot(supervisor.getSnapshot());
   };
-  window.webContents.on?.('did-finish-load', onDidFinishLoad);
+  window.webContents.on('did-finish-load', onDidFinishLoad);
   const unsubscribeAgent = supervisor.onAgentEvent((event) => {
     if (
       isAgentEvent(event) &&
@@ -550,7 +549,10 @@ export const registerShellIpc = (
       window.webContents.send(shellIpcChannels.candidateEvent, notification);
   });
   return () => {
-    window.webContents.off?.('did-finish-load', onDidFinishLoad);
+    if (!window.isDestroyed()) {
+      window.webContents.off('did-finish-load', onDidFinishLoad);
+    }
+    account.dispose();
     unsubscribeSnapshot();
     unsubscribeAgent();
     unsubscribeCandidate();

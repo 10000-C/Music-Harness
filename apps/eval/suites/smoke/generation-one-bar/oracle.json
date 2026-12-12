@@ -1,0 +1,7 @@
+{
+  "expectedOutcome": "readyCandidate",
+  "requiredTrackIds": ["track.drums"],
+  "forbiddenChangeTrackIds": [],
+  "requiredTempo": 120,
+  "requiredMeter": { "numerator": 4, "denominator": 4 }
+}
