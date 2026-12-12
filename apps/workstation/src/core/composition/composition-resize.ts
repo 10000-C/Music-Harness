@@ -46,7 +46,7 @@ const restTokenForMeasure = (compilation: CompositionCompilation): string => {
       'COMPOSITION_RESIZE_INVALID',
       'Composition is missing Global Meter',
     );
-  const defaultLength = /^L:(\d+)\/(\d+)$/m.exec(compilation.canonicalAbc);
+  const defaultLength = /^(\d+)\/(\d+)$/.exec(compilation.defaultLength);
   const defaultNumerator = Number(defaultLength?.[1]);
   const defaultDenominator = Number(defaultLength?.[2]);
   if (
