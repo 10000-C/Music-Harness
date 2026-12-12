@@ -74,3 +74,27 @@ describe('Agent loss reconciliation command', () => {
     ).toBe(true);
   });
 });
+
+it('validates sound edit baselines and rejects out-of-range, duplicate or incompatible changes', () => {
+  const guitar = {
+    trackId: 'track.guitar',
+    patch: { presetId: 'nylon-guitar', volume: 80 },
+  };
+  const command = {
+    type: 'candidate.saveSound',
+    projectId: '00000000-0000-4000-8000-000000000001',
+    requestId: 'save',
+    expected: { revision: 'c1', candidateId: null },
+    edits: [guitar],
+  };
+  expect(isCandidateCommand(command)).toBe(true);
+  for (const changes of [
+    { expected: { revision: '' } },
+    { edits: [] },
+    { edits: [guitar, guitar] },
+    { edits: [{ ...guitar, trackId: 'track.drums' }] },
+    { edits: [{ ...guitar, patch: { volume: 128 } }] },
+    { edits: [{ ...guitar, patch: { file: 'untrusted.sf2' } }] },
+  ])
+    expect(isCandidateCommand({ ...command, ...changes })).toBe(false);
+});

@@ -4,7 +4,12 @@ import {
   createInitialCanonicalAbc,
 } from '../src/core/composition/index.js';
 import type { CandidateId, ProjectId, Tick } from '@agent-music/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SOUND_CONFIG, patchTrackSound } from '@agent-music/contracts';
+import {
+  changedSounds,
+  restoreSoundPreview,
+} from '../src/renderer/workspace/use-sound-review.js';
 import {
   createFakePlaybackBridge,
   createSourceAwarePlaybackAdapter,
@@ -50,6 +55,46 @@ const snapshot = (
 });
 
 describe('source-aware playback adapter', () => {
+  it('restores preview controls only on the exact source of the draft', async () => {
+    const current = snapshot({ kind: 'current', revision: 'r1' });
+    const candidate = snapshot({
+      kind: 'candidate',
+      revision: 'r2',
+      candidateId,
+    });
+    const adapter = createSourceAwarePlaybackAdapter({
+      projectId,
+      bridge: createFakePlaybackBridge([current, candidate]),
+      createRuntime: createInMemoryPlaybackRuntime,
+    });
+    const sound = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.guitar', {
+      volume: 80,
+    });
+    const draft = {
+      base: {
+        projectId,
+        source: { candidateId, revision: 'r2' },
+        config: DEFAULT_SOUND_CONFIG,
+      },
+      sound,
+    };
+    expect(changedSounds(DEFAULT_SOUND_CONFIG, sound)).toEqual([
+      { trackId: 'track.guitar', patch: { volume: 80 } },
+    ]);
+    const send = vi.spyOn(adapter, 'send');
+    await adapter.load(current.source);
+    restoreSoundPreview(adapter, draft);
+    expect(send).not.toHaveBeenCalled();
+    await adapter.load(candidate.source);
+    restoreSoundPreview(adapter, draft);
+    expect(send).toHaveBeenCalledWith({
+      type: 'previewSound',
+      trackId: 'track.guitar',
+      sound: DEFAULT_SOUND_CONFIG.tracks['track.guitar'],
+    });
+    await adapter.dispose();
+  });
+
   it('switches one runtime across Current and Candidate while preserving transport preferences', async () => {
     const current = snapshot({ kind: 'current', revision: 'current-1' });
     const candidate = snapshot({

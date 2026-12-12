@@ -4,12 +4,17 @@ import type {
   CandidateRecoveryReport,
   CandidateView,
   TaskContextView,
+  SaveSoundCommand,
 } from '@agent-music/contracts';
 
-import { candidateErrorPayload } from './candidate-error.js';
-import type { CandidateControlPort } from './candidate-transaction.js';
+import { CandidateError, candidateErrorPayload } from './candidate-error.js';
+import type {
+  CandidateControlPort,
+  CandidateAgentPort,
+} from './candidate-transaction.js';
 
-export type CandidateControlHandlerPort = CandidateControlPort;
+export type CandidateControlHandlerPort = CandidateControlPort &
+  Pick<CandidateAgentPort, 'updateTrackSound' | 'finishTask'>;
 
 export interface CandidateReconciliationOutcome {
   readonly report: CandidateRecoveryReport;
@@ -34,6 +39,10 @@ export class CandidateIpcHandler {
   ): Promise<readonly CandidateEvent[]> {
     try {
       switch (command.type) {
+        case 'candidate.saveSound': {
+          const candidate = await this.saveSound(command);
+          return [this.candidateChanged(command.requestId, candidate)];
+        }
         case 'candidate.startTask': {
           const task = await this.control.startTask({
             projectId: command.projectId,
@@ -113,6 +122,41 @@ export class CandidateIpcHandler {
       }
     } catch (error: unknown) {
       return [this.failed(command.requestId, error)];
+    }
+  }
+
+  private async saveSound(command: SaveSoundCommand): Promise<CandidateView> {
+    const task = await this.control.startTask({
+      projectId: command.projectId,
+      expected: command.expected,
+      soundOnly: true,
+      scope: {
+        type: 'wholeProject',
+        trackIds: command.edits.map((edit) => edit.trackId),
+      },
+    });
+    const { taskId, projectId, candidateId, baseRevision, scopeRevision } =
+      task;
+    const envelope = {
+      taskId,
+      projectId,
+      candidateId,
+      baseRevision,
+      expectedScopeRevision: scopeRevision,
+    };
+    try {
+      for (const edit of command.edits)
+        await this.control.updateTrackSound({ envelope, ...edit });
+      const result = await this.control.finishTask(envelope);
+      if (!result.validation.valid)
+        throw new CandidateError(
+          'VALIDATION_FAILED',
+          'Sound draft validation failed.',
+        );
+      return result.candidate;
+    } catch (error) {
+      await this.control.cancelTask({ taskId, projectId, candidateId });
+      throw error;
     }
   }
 

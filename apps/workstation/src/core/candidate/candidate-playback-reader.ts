@@ -1,4 +1,4 @@
-import type { CandidateId } from '@agent-music/contracts';
+import type { CandidateId, SoundConfig } from '@agent-music/contracts';
 
 import {
   canonicalizeExternalAbc,
@@ -11,6 +11,7 @@ export interface CandidateCompositionSourcePort {
         readonly candidateId: CandidateId;
         readonly revision: string;
         readonly compositionSource: string;
+        readonly soundConfig?: SoundConfig;
       }
     | undefined
   >;
@@ -39,6 +40,7 @@ export class CandidatePlaybackReader {
     }
     const compiled = compileComposition(
       canonicalizeExternalAbc(candidate.compositionSource),
+      candidate.soundConfig,
     );
     return {
       candidateId: candidate.candidateId,

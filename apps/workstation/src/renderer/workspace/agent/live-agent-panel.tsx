@@ -10,6 +10,10 @@ import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 const toolLabels: Readonly<Record<string, string>> = {
   getTaskContext: 'Read edit scope',
   getScopedComposition: 'Read arrangement',
+  listSoundOptions: 'Browse instrument presets',
+  getTrackSound: 'Read track sound and mix',
+  updateTrackSound: 'Adjust instrument and brightness',
+  updateTrackMix: 'Adjust volume and pan',
   submitGenerationPlan: 'Submit arrangement plan',
   requestScopeExtension: 'Request a wider selection',
   getOperation: 'Check task status',
@@ -57,8 +61,8 @@ export const LiveAgentPanel = ({
     activeSession === null
       ? 'Creative collaborator'
       : activeSessionIndex >= 0
-        ? `Session ${String(activeSessionIndex + 1)}`
-        : 'Active session';
+        ? `Session · ${String(activeSessionIndex + 1)}`
+        : 'Session · Active';
 
   return (
     <aside className="agent-panel" aria-label="Music Harness Agent studio chat">

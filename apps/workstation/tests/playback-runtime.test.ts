@@ -50,6 +50,43 @@ const deferred = (): {
 };
 
 describe('PlaybackRuntime public interface', () => {
+  it('rejects unknown presets, incompatible kits and invalid controls before reaching the synth', async () => {
+    const runtime = createInMemoryPlaybackRuntime();
+    const sound = {
+      presetId: 'nylon-guitar',
+      volume: 80,
+      pan: 64,
+      brightness: 64,
+    };
+    const trackId = 'track.guitar';
+    for (const type of ['previewSound', 'auditionSound'] as const) {
+      for (const patch of [
+        { presetId: 'missing' },
+        { presetId: 'room-kit' },
+        { volume: 128 },
+        { pan: -1 },
+        { brightness: 0.5 },
+      ]) {
+        await expect(
+          runtime.send({ type, trackId, sound: { ...sound, ...patch } }),
+        ).resolves.toMatchObject({
+          status: 'failed',
+          failure: { code: 'invalid-command' },
+        });
+      }
+    }
+    await expect(
+      runtime.send({ type: 'previewSound', trackId, sound }),
+    ).resolves.toMatchObject({
+      status: 'failed',
+      failure: { code: 'no-active-source' },
+    });
+    await expect(
+      runtime.send({ type: 'auditionSound', trackId, sound }),
+    ).resolves.toEqual({ status: 'applied' });
+    await runtime.dispose();
+  });
+
   it('stops at the natural end but keeps an active loop playing', async () => {
     let emitPosition = (_tick: Tick): void => undefined;
     const runtime = createInMemoryPlaybackRuntime({

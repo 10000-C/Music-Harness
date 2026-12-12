@@ -1,4 +1,4 @@
-studio.sf3 is a six-preset subset of FluidR3 GM, compressed with Vorbis.
+studio.sf3 is a 42-preset subset of FluidR3 GM, compressed with Vorbis.
 Source: https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-6_all.deb
 Original FluidR3_GM.sf2 SHA-256: 74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0
 

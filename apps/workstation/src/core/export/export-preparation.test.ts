@@ -69,7 +69,7 @@ describe('ExportPreparation', () => {
     });
     expect(project.readCleanCurrent).toHaveBeenCalledOnce();
     expect(compileFinal).toHaveBeenCalledOnce();
-    expect(compileFinal).toHaveBeenCalledWith(source);
+    expect(compileFinal).toHaveBeenCalledWith(source, undefined);
   });
   it('propagates dirty Current rejection without compiling derived output', async () => {
     const composition = new CompositionPipeline();

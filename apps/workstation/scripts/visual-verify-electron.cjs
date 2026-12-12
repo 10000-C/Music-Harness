@@ -285,16 +285,23 @@ async function runAudit() {
       JSON.stringify(scrubResult),
     );
 
-    // 6. Expand Tone Console and capture 04
+    // 6. Open Tone Console preset browser and capture 04
     await win.webContents.executeJavaScript(`
       (() => {
         const pill = document.querySelector('.tone-console-dock__pill');
         if (pill) pill.click();
       })()
     `);
+    await delay(100);
+    await win.webContents.executeJavaScript(`
+      (() => {
+        const presetTrigger = document.querySelector('.tone-console__profile button[aria-expanded]');
+        if (presetTrigger) presetTrigger.click();
+      })()
+    `);
     await capture(win, '04-tone-console-expanded.png');
 
-    // Collapse Tone Console again, trigger Candidate Ready, capture 05
+    // Close preset browser, collapse Tone Console, trigger Candidate Ready, capture 05
     await win.webContents.executeJavaScript(`
       (() => {
         const closeBtn = document.querySelector('.tone-console__close-btn');

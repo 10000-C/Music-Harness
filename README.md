@@ -1,6 +1,6 @@
 # Agent Music Workstation
 
-A **local-first, agent-first desktop music creation workstation**. You describe a musical idea in natural language; an agent, constrained by a local MCP tool surface, creates and edits a structured composition. The canonical [ABC](https://abcnotation.com/) file is the single source of truth, from which Standard MIDI, the openDAW runtime state, and audio export are all derived.
+A **local-first, agent-first desktop music creation workstation**. You describe a musical idea in natural language; an agent, constrained by a local MCP tool surface, creates and edits a structured composition. The [ABC](https://abcnotation.com/) score owns the notes. `sound-config.json` owns each track’s instrument, volume, brightness, and pan.
 
 The desktop runs a pinned copy of Codex CLI for chat. See the [product direction](docs/product/music-workspace-direction.md) for the proposed cross-device workspace and audio tools.
 
@@ -9,8 +9,19 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 - **Electron desktop app** (Windows 10/11 first) with a **React + TypeScript** renderer.
 - The renderer talks to a **core service** (a separate child process) over typed IPC — not directly to the filesystem or Git.
 - The core service owns the music domain: compositions are stored as a single canonical `composition.abc`, and edits are staged through a **Candidate → Task → Git worktree** transaction model before being accepted as the new `Current`.
-- Current and Candidate use SpessaSynth with a local six-preset [FluidR3 GM SoundFont](apps/workstation/src/renderer/public/soundfonts/FluidR3-LICENSE.txt). The same MIDI and SoundFont drive offline stereo WAV export from saved Current. Mute and Solo affect monitoring only.
+- Current and Candidate use SpessaSynth with a local 42-preset [FluidR3 GM SoundFont](apps/workstation/src/renderer/public/soundfonts/FluidR3-LICENSE.txt). The same MIDI and SoundFont drive offline stereo WAV export from saved Current. Mute and Solo affect monitoring only.
 - The **agent service** runs `codex exec` with the local Music Core MCP server. Each chat binds to one Codex thread on its first turn.
+
+## Change a track sound
+
+1. Select a track. Click its instrument name to search the local library. Melodic tracks can use all 36 pitched presets, with their own family first. Drums use six kits on channel 10.
+2. Click **Preview** to hear a short example, even on an empty track. During playback, changing the instrument affects upcoming notes. Use **Volume**, **Brightness**, and **Pan** to adjust the sound. The defaults are 100, 64, and 64 on a 0–127 scale. **Undo draft** restores the auditioned version without a Git write.
+3. Select **Save as candidate**. If a candidate already exists, select **Candidate** before editing and use **Update candidate**. This preserves its arrangement. Compare **Current** and **Candidate** at the same playhead position.
+4. **Apply to Current** saves all proposed changes together. **Discard** drops the entire candidate. Exports and Save As use the accepted Current only.
+
+Try asking Codex: “Switch just the guitar to nylon, reduce its volume by 20%, and leave all notes alone.” Sound-only plans use `soundOnly: true` and `wholeProject` with only the selected track IDs. The four tools are `listSoundOptions`, `getTrackSound`, `updateTrackSound`, and `updateTrackMix`.
+
+Old projects with no sound file use the original defaults without changing the checkout on open. The first accepted sound change adds the file. External MIDI players can interpret CC7, CC74, and CC10 differently. Use WAV to share the rendered sound.
 
 ## Default instruments
 

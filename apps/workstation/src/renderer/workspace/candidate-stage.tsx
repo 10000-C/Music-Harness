@@ -5,6 +5,7 @@ interface CandidateStageProps {
   readonly details: CandidateReviewDetails | undefined;
   readonly previewingCandidate: boolean;
   readonly busy?: boolean;
+  readonly soundChanges?: readonly string[];
   readonly candidateAuditionAvailable?: boolean;
   readonly candidateAcceptanceAvailable?: boolean;
   readonly onReviewCurrent: () => void;
@@ -18,6 +19,7 @@ export const CandidateStage = ({
   details,
   previewingCandidate,
   busy = false,
+  soundChanges = [],
   candidateAuditionAvailable = true,
   candidateAcceptanceAvailable = true,
   onReviewCurrent,
@@ -30,13 +32,24 @@ export const CandidateStage = ({
     <div className="candidate-stage__summary">
       <small>Staged variation · not applied</small>
       <h2 id="candidate-stage-title">{details?.title ?? title}</h2>
-      <p>
-        {details === undefined
-          ? candidateAuditionAvailable
-            ? 'Review this variation in the arrangement before it changes Current.'
-            : 'Candidate is safely staged. Audition will appear when Core provides a playback bundle.'
-          : `${String(details.changes.length)} musical adjustments, ready to audition.`}
-      </p>
+      {soundChanges.length > 0 ? (
+        <div
+          className="candidate-sound-diff"
+          aria-label="Proposed sound changes"
+        >
+          {soundChanges.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      ) : (
+        <p>
+          {details === undefined
+            ? candidateAuditionAvailable
+              ? 'Review this variation in the arrangement before it changes Current.'
+              : 'Candidate is safely staged. Audition will appear when Core provides a playback bundle.'
+            : `${String(details.changes.length)} musical adjustments, ready to audition.`}
+        </p>
+      )}
     </div>
     <div
       className="candidate-stage__listen tactile-toggle"

@@ -1,8 +1,20 @@
-import { trackInstruments } from '../../shared/track-instruments.js';
-import { useState, useEffect, useRef } from 'react';
+import {
+  DEFAULT_SOUND_CONFIG,
+  getSoundPreset,
+  sameTrackSound,
+  SOUND_PRESETS,
+  type TrackId,
+  type TrackSound,
+  type TrackSoundPatch,
+} from '@agent-music/contracts';
+import { ArrowCounterClockwiseIcon } from '@phosphor-icons/react/ArrowCounterClockwise';
+import { CaretLeftIcon } from '@phosphor-icons/react/CaretLeft';
+import { CaretRightIcon } from '@phosphor-icons/react/CaretRight';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
+import { PlayIcon } from '@phosphor-icons/react/Play';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/SlidersHorizontal';
 import { XIcon } from '@phosphor-icons/react/X';
-import type { TrackId } from '../b-contracts/index.js';
+import { useRef, useState } from 'react';
 import { trackPresentation } from './timeline/track-palette.js';
 
 interface ToneConsoleProps {
@@ -11,33 +23,67 @@ interface ToneConsoleProps {
   readonly soloed: boolean;
   readonly onToggleMute: (trackId: TrackId) => void;
   readonly onToggleSolo: (trackId: TrackId) => void;
+  readonly sound?: TrackSound;
+  readonly disabled?: boolean;
+  readonly dirty?: boolean;
+  readonly stale?: boolean;
+  readonly notice?: string | undefined;
+  readonly saving?: boolean;
+  readonly editingCandidate?: boolean;
+  readonly onChange?: (patch: TrackSoundPatch) => void;
+  readonly onAudition?: () => void;
+  readonly onResetDraft?: () => void;
+  readonly onSave?: () => void;
 }
 
-export const ToneConsole = ({
+const controls = [
+  ['volume', 'Volume'],
+  ['brightness', 'Brightness'],
+  ['pan', 'Pan'],
+] as const;
+
+function presetGroups(trackId: TrackId) {
+  const recommended = SOUND_PRESETS.filter(
+    (preset) => preset.group === trackId,
+  );
+  if (trackId === 'track.drums')
+    return [{ label: 'Drum kits', presets: recommended }];
+  return [
+    { label: 'Recommended', presets: recommended },
+    {
+      label: 'Other instruments',
+      presets: SOUND_PRESETS.filter(
+        (preset) => !preset.drums && preset.group !== trackId,
+      ),
+    },
+  ];
+}
+
+// Switching tracks always reopens the inspector and clears the previous search.
+export const ToneConsole = (props: ToneConsoleProps) => (
+  <TrackInspector key={props.trackId} {...props} />
+);
+
+function TrackInspector({
   trackId,
   muted,
   soloed,
   onToggleMute,
   onToggleSolo,
-}: ToneConsoleProps) => {
-  const [collapsed, setCollapsed] = useState(true);
-  const lastTrackIdRef = useRef(trackId);
-
-  // Automatically reopen when user focuses a different track
-  useEffect(() => {
-    if (lastTrackIdRef.current !== trackId) {
-      lastTrackIdRef.current = trackId;
-      setCollapsed(false);
-    }
-  }, [trackId]);
-
+  sound = DEFAULT_SOUND_CONFIG.tracks[trackId],
+  disabled = false,
+  dirty = false,
+  stale = false,
+  notice,
+  saving = false,
+  editingCandidate = false,
+  onChange,
+  onAudition,
+  onResetDraft,
+  onSave,
+}: ToneConsoleProps) {
+  const [collapsed, setCollapsed] = useState(false);
   const track = trackPresentation[trackId];
-  const instrument = trackInstruments[trackId];
-  const techSpecs = [
-    ['SoundFont', 'FluidR3 GM'],
-    ['Channel', `Ch ${String(instrument.channel + 1)}`],
-    ['Program', `#${String(instrument.program)}`],
-  ] as const;
 
   if (collapsed) {
     return (
@@ -45,44 +91,38 @@ export const ToneConsole = ({
         <button
           type="button"
           className="tone-console-dock__pill"
-          style={{ '--track-color': track.color } as React.CSSProperties}
           onClick={() => {
             setCollapsed(false);
           }}
           title="Expand sound character inspector"
         >
-          <span className="tone-console-dock__dot" aria-hidden="true" />
           <span className="tone-console-dock__icon">
-            <SlidersHorizontalIcon size={13} weight="bold" />
+            <SlidersHorizontalIcon weight="bold" />
           </span>
           <span className="tone-console-dock__title">
-            <strong>{track.label}</strong>
-            <span className="tone-console-dock__sep" aria-hidden="true">
-              ·
-            </span>
-            <span>{instrument.label}</span>
+            Sound character · <strong>{track.label}</strong>
+            {dirty && ' · Draft'}
           </span>
-          <span className="tone-console-dock__badge">Inspect</span>
+          <span className="tone-console-dock__badge">Show</span>
         </button>
       </aside>
     );
   }
 
+  const locked = disabled || saving;
+  const defaults = DEFAULT_SOUND_CONFIG.tracks[trackId];
+  const pan = sound.pan === 64 ? 'Center' : sound.pan < 64 ? 'Left' : 'Right';
+
   return (
-    <section
-      className="tone-console"
-      style={{ '--track-color': track.color } as React.CSSProperties}
-      aria-labelledby="tone-console-title"
-    >
+    <section className="tone-console" aria-labelledby="tone-console-title">
       <header className="tone-console__header">
-        <span className="tone-console__heading">
-          <span className="tone-console__swatch" aria-hidden="true" />
-          <div>
-            <h2 id="tone-console-title">
-              {track.label} · {instrument.label}
-            </h2>
-            <p>Track sound profile</p>
-          </div>
+        <h2 id="tone-console-title">
+          <i style={{ backgroundColor: track.color }} />
+          Sound character · {track.label}
+        </h2>
+        <span className="tone-console__status" role="status">
+          {notice ?? (editingCandidate ? 'Editing Candidate' : 'Current')}
+          {dirty && ' · Draft'}
         </span>
         <div
           className="tone-console__actions"
@@ -115,26 +155,243 @@ export const ToneConsole = ({
               setCollapsed(true);
             }}
             aria-label="Close sound character inspector"
-            title="Collapse inspector"
+            title="Close inspector"
           >
             <XIcon weight="bold" />
           </button>
         </div>
       </header>
-      <div className="tone-console__profile">
-        <article className="tone-console__primary-spec">
-          <span>Instrument</span>
-          <strong title={instrument.label}>{instrument.label}</strong>
-        </article>
-        <div className="tone-console__tech-specs">
-          {techSpecs.map(([label, value]) => (
-            <article key={label}>
-              <span>{label}</span>
-              <strong title={value}>{value}</strong>
-            </article>
-          ))}
+      <PresetChooser
+        trackId={trackId}
+        presetId={sound.presetId}
+        disabled={locked || !onChange}
+        onSelect={(presetId) => onChange?.({ presetId })}
+      >
+        <div className="tone-console__row">
+          <button
+            type="button"
+            disabled={locked || !onAudition}
+            onClick={() => onAudition?.()}
+            title="Play example notes"
+          >
+            <PlayIcon weight="fill" /> Preview
+          </button>
+          <button
+            type="button"
+            disabled={locked || !onChange || sameTrackSound(sound, defaults)}
+            onClick={() => onChange?.(defaults)}
+          >
+            Reset to defaults
+          </button>
         </div>
-      </div>
+        <div className="tone-console__row">
+          <button
+            type="button"
+            disabled={saving || (disabled && !stale) || !dirty || !onResetDraft}
+            onClick={() => onResetDraft?.()}
+          >
+            Undo draft
+          </button>
+          <button
+            className="tone-console__save"
+            type="button"
+            disabled={locked || !dirty || !onSave}
+            onClick={() => onSave?.()}
+          >
+            {saving
+              ? 'Saving…'
+              : editingCandidate
+                ? 'Update candidate'
+                : 'Save as candidate'}
+          </button>
+        </div>
+        <div className="tone-console__mix">
+          {controls.map(([field, label]) => {
+            const value = sound[field];
+            const reset = field === 'pan' ? 'Center pan' : `Reset ${field}`;
+            return (
+              <div key={field} className="tone-console__control">
+                <label htmlFor={`tone-${field}`}>{label}</label>
+                <input
+                  id={`tone-${field}`}
+                  type="range"
+                  min={0}
+                  max={127}
+                  value={value}
+                  aria-valuetext={
+                    field === 'pan' ? `${pan} ${String(value)}` : undefined
+                  }
+                  disabled={locked || !onChange}
+                  onChange={(event) =>
+                    onChange?.({ [field]: event.currentTarget.valueAsNumber })
+                  }
+                />
+                <output htmlFor={`tone-${field}`}>
+                  {field === 'pan' && `${pan} `}
+                  {value}
+                </output>
+                <button
+                  type="button"
+                  aria-label={reset}
+                  title={`${reset} (${String(defaults[field])})`}
+                  disabled={locked || !onChange || value === defaults[field]}
+                  onClick={() => onChange?.({ [field]: defaults[field] })}
+                >
+                  <ArrowCounterClockwiseIcon weight="bold" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </PresetChooser>
     </section>
   );
-};
+}
+
+function PresetChooser({
+  trackId,
+  presetId,
+  disabled,
+  onSelect,
+  children,
+}: {
+  trackId: TrackId;
+  presetId: string;
+  disabled: boolean;
+  onSelect: (id: string) => void;
+  children: React.ReactNode;
+}) {
+  const [query, setQuery] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const groups = presetGroups(trackId);
+  const presets = groups.flatMap((group) => group.presets);
+  const current = getSoundPreset(presetId);
+  const index = presets.findIndex((preset) => preset.id === presetId);
+  const browsing = query !== null && !disabled;
+  const matches = (query ?? '').trim().toLowerCase();
+  const filtered = matches
+    ? groups
+        .map((group) => ({
+          ...group,
+          presets: group.presets.filter((preset) =>
+            preset.label.toLowerCase().includes(matches),
+          ),
+        }))
+        .filter((group) => group.presets.length > 0)
+    : groups;
+
+  function step(direction: 1 | -1) {
+    setQuery(null);
+    const next = presets[(index + direction + presets.length) % presets.length];
+    if (next) onSelect(next.id);
+  }
+
+  function close() {
+    setQuery(null);
+    trigger.current?.focus();
+  }
+
+  function choose(id: string) {
+    close();
+    if (id !== presetId) onSelect(id);
+  }
+
+  return (
+    <div
+      className="tone-console__editor"
+      onKeyDown={(event) => {
+        if (browsing && event.key === 'Escape') {
+          event.preventDefault();
+          close();
+        }
+      }}
+    >
+      <div className="tone-console__profile">
+        <button
+          type="button"
+          aria-label="Previous preset"
+          disabled={disabled}
+          onClick={() => {
+            step(-1);
+          }}
+        >
+          <CaretLeftIcon weight="bold" />
+        </button>
+        <button
+          type="button"
+          ref={trigger}
+          aria-expanded={browsing}
+          aria-label={`Choose preset: ${current.label}`}
+          title={current.label}
+          disabled={disabled}
+          onClick={() => {
+            setQuery(browsing ? null : '');
+          }}
+        >
+          <strong>{current.label}</strong>
+          <MagnifyingGlassIcon />
+        </button>
+        <button
+          type="button"
+          aria-label="Next preset"
+          disabled={disabled}
+          onClick={() => {
+            step(1);
+          }}
+        >
+          <CaretRightIcon weight="bold" />
+        </button>
+      </div>
+      {browsing ? (
+        <>
+          <input
+            type="search"
+            autoFocus
+            aria-label="Search presets"
+            placeholder="Search presets"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.currentTarget.value);
+            }}
+            onKeyDown={(event) => {
+              const first = filtered[0]?.presets[0];
+              if (
+                event.key === 'Enter' &&
+                first &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                choose(first.id);
+              }
+            }}
+          />
+          <button type="button" onClick={close}>
+            Close presets
+          </button>
+          <div key={matches} className="tone-console__results">
+            {filtered.length === 0 && <p role="status">No matching presets</p>}
+            {filtered.map(({ label, presets }) => (
+              <div role="group" aria-label={label} key={label}>
+                <h3>{label}</h3>
+                {presets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={preset.id === presetId}
+                    onClick={() => {
+                      choose(preset.id);
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        children
+      )}
+    </div>
+  );
+}

@@ -28,7 +28,11 @@ import {
   CandidateError,
   candidateErrorPayload,
 } from '../candidate/candidate-error.js';
-import type { MusicCoreToolName } from './music-core-tool-host.js';
+import {
+  envelopeSchema,
+  soundToolSchemas,
+  type MusicCoreToolName,
+} from './music-core-tool-host.js';
 
 export interface MusicCoreToolInvoker {
   listTools(): readonly MusicCoreToolName[];
@@ -61,9 +65,9 @@ const trackIdsSchema = z
     message: 'trackIds must not contain duplicates',
   });
 const scopeSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('wholeProject'), trackIds: trackIdsSchema }),
+  z.strictObject({ type: z.literal('wholeProject'), trackIds: trackIdsSchema }),
   z
-    .object({
+    .strictObject({
       type: z.literal('timeRange'),
       trackIds: trackIdsSchema,
       startTick: z.int().nonnegative(),
@@ -73,13 +77,6 @@ const scopeSchema = z.discriminatedUnion('type', [
       message: 'startTick must be less than endTick',
     }),
 ]);
-const envelopeSchema = z.object({
-  taskId: z.uuid(),
-  projectId: z.uuid(),
-  candidateId: z.uuid(),
-  baseRevision: z.string().min(1),
-  expectedScopeRevision: z.int().nonnegative(),
-});
 const replacementSchema = z.object({
   trackId: trackIdSchema,
   abc: z.string(),
@@ -137,16 +134,53 @@ const registerTools = (
     'Read Canonical composition content inside the authorized Task Scope. context.defaultLength is the ABC L: unit. Use context.ppq and context.ticksPerMeasure to count durations. Optionally provide targetScope to read a smaller sub-scope; targetScope must be contained by the authorized Task Scope. Returned tracks[].abc values are canonical voice-body fragments and are the formatting reference for replaceScopedMusic.',
     envelopeSchema.extend({ targetScope: scopeSchema.optional() }),
   );
-  const generationPlanSchema = z.object({
-    operationId: z.uuid(),
-    summary: z.string().min(1),
-    scope: scopeSchema,
-  });
+  registerJsonTool(
+    server,
+    host,
+    'listSoundOptions',
+    'List studio presets. Pass a trackId for compatible presets only, recommended group first. Use presets[].id as presetId; drums and pitched instruments cannot be interchanged.',
+    soundToolSchemas.listSoundOptions,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'getTrackSound',
+    'Read the authorized Candidate track’s current presetId, brightness, volume and pan before editing.',
+    soundToolSchemas.getTrackSound,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'updateTrackSound',
+    'Set a compatible presetId from listSoundOptions, absolute brightness (integer 0–127, neutral 64), or both. Requires wholeProject authorization for this track. Preserves notes and omitted settings.',
+    soundToolSchemas.updateTrackSound,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'updateTrackMix',
+    'Set absolute volume (default 100), pan (left 0, center 64, right 127), or both, as integers 0–127. Requires wholeProject authorization for this track. Retry the same values, never a delta.',
+    soundToolSchemas.updateTrackMix,
+  );
+  const generationPlanSchema = z
+    .strictObject({
+      operationId: z.uuid(),
+      summary: z.string().min(1),
+      scope: scopeSchema,
+      soundOnly: z.boolean().optional(),
+    })
+    .refine(
+      ({ soundOnly, scope }) => !soundOnly || scope.type === 'wholeProject',
+      {
+        message:
+          'A sound-only plan requires wholeProject scope for the target tracks',
+      },
+    );
   server.registerTool(
     'submitGenerationPlan',
     {
       description:
-        'Create or recover the initial generation-plan operation for the current Project. Provide a caller-stable operationId. The call returns immediately and never waits for the human decision; use getOperation for the terminal result/Task bootstrap.',
+        'Create or recover the initial generation-plan operation for the current Project. Provide a caller-stable operationId. For sound or mix changes only, pass soundOnly:true and wholeProject scope with only the target trackIds. The call returns immediately and never waits for the human decision; use getOperation for the terminal result/Task bootstrap.',
       inputSchema: generationPlanSchema,
     },
     async (input, extra) => {

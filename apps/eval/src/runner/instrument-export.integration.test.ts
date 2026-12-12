@@ -66,6 +66,54 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
       .locator('.arrangement-map__clip')
       .filter({ hasText: 'Drums' })
       .waitFor();
+    const button = (name: string) =>
+      page.getByRole('button', { name, exact: true });
+    await button('Show Drums sound').click();
+    await button('Choose preset: Standard Kit').waitFor();
+    await button('Play').click();
+    await button('Pause').waitFor();
+    await button('Next preset').click();
+    await button('Choose preset: Room Kit').waitFor();
+    const slider = page.getByRole('slider', { name: 'Volume', exact: true });
+    const bounds = await slider.boundingBox();
+    if (!bounds) throw new Error('Missing volume control');
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(bounds.x + bounds.width * 0.78, y);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * 0.56, y, { steps: 5 });
+    await page.mouse.up();
+    const volume = Number(await slider.inputValue());
+    expect(volume).toBeLessThan(90);
+    expect(volume).toBeGreaterThan(55);
+    expect(await button('Pause').isVisible()).toBe(true);
+    await button('Stop playback').click();
+    const before = await driver.current();
+    expect(before.soundConfig?.tracks['track.drums'].presetId).toBe(
+      'standard-kit',
+    );
+    await button('Save as candidate').click();
+    await page.getByText('Candidate · Preview', { exact: true }).waitFor();
+    await button('Apply to Current').click();
+    await page.getByText('Current · Clean', { exact: true }).waitFor();
+    await page
+      .getByRole('button', { name: 'Choose preset: Room Kit', disabled: false })
+      .waitFor();
+    const after = await driver.current();
+    expect(after.soundConfig?.tracks['track.drums']).toMatchObject({
+      presetId: 'room-kit',
+      volume,
+    });
+    expect(after.midiDocument.tracks).toEqual(before.midiDocument.tracks);
+    expect(after.midiDocument.fileBytes).not.toEqual(
+      before.midiDocument.fileBytes,
+    );
+    await button('Close project').click();
+    await button('Open Project').click();
+    await button('Show Drums sound').click();
+    await page
+      .getByRole('button', { name: 'Choose preset: Room Kit', disabled: false })
+      .waitFor();
+    expect(Number(await slider.inputValue())).toBe(volume);
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     for (const title of ['Standard MIDI', 'Full mix WAV']) {
       const format = page

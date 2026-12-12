@@ -234,7 +234,7 @@ const bridge = {
   restartService: async () => ({ ok: true }),
   onServiceSnapshot: (listener) => {
     setTimeout(() => listener({ core: 'ready', agent: 'ready' }), 0);
-    return () => {};
+    return () => undefined;
   },
   chooseProjectDirectory: async () => ({
     ok: true,
@@ -289,7 +289,7 @@ const bridge = {
   },
   readOperationState: async () => ({ ok: true, operation: null }),
   dispatchOperation: async () => ({ ok: true }),
-  onOperationEvent: () => () => {},
+  onOperationEvent: () => () => undefined,
   dispatchAgent: async (command) => {
     if (command.type === 'agent.listSessions') {
       return {

@@ -2,6 +2,8 @@ import type {
   CandidateCommand,
   CandidateEvent,
   CandidateView,
+  SoundEdit,
+  SoundEditSource,
   PendingScopeExtensionView,
   ProjectId,
   TaskContextView,
@@ -132,7 +134,7 @@ export const reduceLiveCandidateState = (
       case 'candidate.failed':
         next = {
           ...next,
-          status: 'failed',
+          status: next.candidate?.state === 'ready' ? 'ready' : 'failed',
           error: { code: event.code, message: event.message },
         };
         break;
@@ -183,6 +185,10 @@ export interface LiveCandidateAdapter {
   getState(): LiveCandidateState;
   subscribe(listener: (state: LiveCandidateState) => void): () => void;
   applyEvents(events: readonly CandidateEvent[]): void;
+  saveSound(
+    expected: SoundEditSource,
+    edits: readonly SoundEdit[],
+  ): Promise<CandidatePlaybackSnapshotReference>;
   startTask(scope: TaskScope): Promise<readonly CandidateEvent[]>;
   cancelTask(): Promise<readonly CandidateEvent[]>;
   accept(): Promise<readonly CandidateEvent[]>;
@@ -399,6 +405,29 @@ export const createLiveCandidateAdapter = ({
       return () => listeners.delete(listener);
     },
     applyEvents: publish,
+    async saveSound(expected, edits) {
+      if (disposed) throw new Error('The project is closed.');
+      const reply = await bridge.dispatchCandidate({
+        type: 'candidate.saveSound',
+        projectId,
+        requestId: createRequestId(),
+        expected,
+        edits,
+      });
+      if (!reply.ok) throw new Error(reply.userMessage);
+      const failed = reply.events.find(
+        (event) => event.type === 'candidate.failed',
+      );
+      if (failed) throw new Error(failed.message);
+      // The command result has no playback reference. Use Core's snapshot, not baseRevision.
+      const snapshot = await bridge.readCandidateState(projectId);
+      if (!snapshot.ok) throw new Error(snapshot.userMessage);
+      applySnapshot(snapshot.state);
+      const ref = state.candidatePlaybackSnapshot;
+      if (state.status !== 'ready' || !ref)
+        throw new Error('The candidate changed. Review the latest version.');
+      return ref;
+    },
     startTask: (scope) => execute({ type: 'startTask', scope }),
     cancelTask: () => execute({ type: 'cancelTask' }),
     accept: () => execute({ type: 'accept' }),

@@ -15,6 +15,7 @@ export class ExportPreparation {
     );
     const compilation = this.composition.compileFinalCanonical(
       snapshot.compositionSource,
+      snapshot.soundConfig,
     );
 
     return {

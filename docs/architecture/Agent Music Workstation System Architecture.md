@@ -52,8 +52,8 @@
 | ADR-017 | Section | P0 不存在 Section 领域模型或 UI 功能。 |
 | ADR-018 | 时间 | P0 使用项目固定 PPQ=960 的整数 Tick，不静默量化。 |
 | ADR-019 | 稳定 ID | P0 只持久化项目 ID 和固定 Track ID，不持久化 Note/MIDI/Runtime ID。 |
-| ADR-020 | 音色权限 | P0 不开放 Agent 音色/效果器/混音工具；P1 增加。 |
-| ADR-021 | 项目文件 | P0 Git 权威文件仅 `project.json` 与 `composition.abc`。 |
+| ADR-020 | 音色权限 | 音色与混音仅限获准的整轨。插件和效果器链暂不开放。 |
+| ADR-021 | 项目文件 | Git 跟踪 `project.json`、`composition.abc` 和 `sound-config.json`。 |
 | ADR-022 | MCP 进程 | MCP Server 位于 Music Core Utility Process。 |
 | ADR-023 | MCP Transport | 使用只监听 localhost 的 Streamable HTTP；P0 不实现 stdio Bridge。 |
 | ADR-024 | MCP Endpoint 生命周期 | Music Core 使用一个 Core-process-scoped 随机 localhost 端口和 Instance Token，并在用户运行时目录维护 Core 实例描述文件；Project close/open 不重建 Endpoint。 |
@@ -75,7 +75,7 @@
 | ADR-040 | Candidate 并发与状态 | Candidate 与 Task 使用独立状态机。普通 mutation 不排队，busy 返回 `TASK_BUSY`；Cancel/Reject 可先失效授权，运行中 mutation 在最终落盘前必须再次检查授权。 |
 | ADR-041 | Accept/Reject 事务点 | Accept 以新 `main` commit 成功为业务成功点；Reject 以 Candidate 授权失效为业务成功点。后续 branch/worktree cleanup 失败不回滚业务结果，也不阻塞新 Candidate。 |
 | ADR-042 | Candidate cleanup | 已结束 Candidate 通过 `.agent-music/candidate-cleanup/<candidateId>.json` marker 授权自动清理。启动时只自动清理有 marker 的残留；无 marker 资源不恢复、不猜测删除。 |
-| ADR-043 | Candidate 权威变化 | P0 Candidate 只允许 `composition.abc` 产生业务差异；`project.json` 必须保持 baseRevision 版本。checkpoint 只 stage `composition.abc`，成功 Task/Accept 均允许 empty commit。 |
+| ADR-043 | Candidate 权威变化 | Candidate 只允许 `composition.abc` 和 `sound-config.json` 产生授权差异；`project.json` 必须保持 baseRevision 版本。checkpoint 同时 stage 乐谱与现有音色文件，成功 Task/Accept 均允许 empty commit。 |
 | ADR-044 | Strands 集成边界 | A4 直接使用 Strands 的 OpenAI-compatible Chat Completions 能力与 Agent-side MCP Client；不重复实现 SSE Provider 协议层或第二套 MCP Client。A4 只负责配置映射、生命周期、应用级错误归一化与脱敏。 |
 | ADR-045 | A4 Settings ownership | 用户级 Agent / Model `settings.json` 归 A4 所有；A4 负责读取、Schema 校验、活动模型选择和安全写回。A5 只负责 Export Preparation。 |
 | ADR-046 | Generation Plan Operation | `submitGenerationPlan` 输入稳定 `operationId + summary + scope`，不含 `projectId`；MCP Host 绑定 Active Project。调用立即返回 `generationPlan` Operation，不等待人工确认。approve 后 A3 创建 Candidate/Task，并将 Task bootstrap 保存到 Operation `succeeded.result.task`，供 `getOperation` 重取。相同 operationId+输入重试幂等；transport timeout 不取消 Operation。 |
@@ -121,7 +121,7 @@ P0 不实现：
 - Section；
 - 动态轨道；
 - Piano Roll 和用户音符编辑；
-- Agent 音色、效果器和混音编辑；
+- Agent 自定义效果器与自动化；
 - 音频/MIDI 导入、录音和第三方插件；
 - 多 Candidate、多 Agent、长期 Memory；
 - 外部文件合并或采用；
@@ -278,6 +278,7 @@ agent-music-workstation/
 project-root/
 ├── project.json
 ├── composition.abc
+├── sound-config.json
 ├── exports/                  # 默认不进入 Git
 ├── .agent-music/
 │   ├── cache/
@@ -292,10 +293,15 @@ project-root/
 P0 不存在：
 
 - `composition.map.json`；
-- `metadata.json`；
-- `sound-config.json`。
+- `metadata.json`。
 
-P1 音色和混音上线后增加 `sound-config.json`。
+### 6.1.1 轨道音色配置
+
+`sound-config.json` 包含 `formatVersion: 1`、`libraryVersion: "fluidr3-gm@1"` 和按六个固定轨道 ID 索引的 `tracks`。每轨有 `presetId`、`volume`、`brightness`、`pan`。预设及默认值见 `packages/contracts/src/sound.ts`。工程不保存采样、插件路径或播放器对象。
+
+旧版本缺少音色文件时使用内存默认值，不在打开时补写。若文件损坏、版本不支持或预设与轨道不兼容，拒绝加载。另存为仅取 Current。首次接受音色改动时，将配置与乐谱作为同一次 Git 提交的一部分；提交失败须恢复旧索引及文件，包括旧版本没有音色文件的情况。
+
+手动草稿经 `candidate.saveSound` 携带预期候选身份、版本和修改字段。Core 复用 `startTask`、`updateTrackSound` 和 `finishTask`，失败回滚本次任务。Agent 的 `soundOnly` 标志属于计划幂等指纹的一部分。任务完成时对照起始检查点验证乐谱未变，音色仅含授权更新。
 
 ### 6.2 `project.json`
 
@@ -355,7 +361,7 @@ AND main HEAD == Candidate.baseRevision
 
 若 Current dirty，A3 返回 `CURRENT_NOT_CLEAN` 并阻塞本次操作，Candidate 保留，用户可先通过 A1 恢复 Current。只有 `main HEAD != Candidate.baseRevision` 时，A3 才将 Candidate 标记为 `stale`、立即失效 Active Task 授权，并拒绝继续编辑、验证或 Accept。`stale` Candidate 只允许 Reject；Reject 属于销毁操作，不受 baseline guard 阻止。
 
-Candidate Task 内允许 `composition.abc` 存在合法未提交修改，因此不要求 Candidate worktree 整体 clean；但 `project.json` 必须等于 `baseRevision` 版本，其他 tracked/untracked 非忽略变化属于 `UNEXPECTED_CANDIDATE_CHANGE`。
+Candidate Task 内允许 `composition.abc` 和 `sound-config.json` 存在合法未提交修改，因此不要求 Candidate worktree 整体 clean；但 `project.json` 必须等于 `baseRevision` 版本，其他 tracked/untracked 非忽略变化属于 `UNEXPECTED_CANDIDATE_CHANGE`。
 
 ---
 
@@ -988,7 +994,7 @@ Validation 对 Agent 的错误输出必须保持 bounded 且可修复：
 
 - execution envelope 与当前 Active Task/Candidate 完全匹配，且不存在 Pending Scope Extension；
 - Candidate 不是 `stale`，Current clean，`main HEAD == Candidate.baseRevision`；
-- `project.json` 与 `baseRevision` 完全一致，且 Candidate 没有除 `composition.abc` 之外的 tracked/untracked 非忽略变化；
+- `project.json` 与 `baseRevision` 完全一致，且 Candidate 没有除 `composition.abc` 和 `sound-config.json` 之外的 tracked/untracked 非忽略变化；
 - Canonical ABC 可解析且无 Repeat；
 - 六个固定 Voice 完整；
 - 时间值可精确映射到 PPQ；
@@ -1001,7 +1007,7 @@ Validation 对 Agent 的错误输出必须保持 bounded 且可修复：
 - Current 未被修改；
 - Candidate 文件状态完整。
 
-成功后只 stage `composition.abc` 并创建一个 Candidate checkpoint；即使无内容变化也使用 empty commit，保证每个成功 Task 对应唯一 checkpoint SHA。随后销毁 Active Task 授权并进入 Candidate Ready。失败不提交，音乐/结构验证失败时保留 Candidate 修改并恢复 Task `editing`。
+成功后 stage `composition.abc` 及存在的 `sound-config.json` 并创建一个 Candidate checkpoint；即使无内容变化也使用 empty commit，保证每个成功 Task 对应唯一 checkpoint SHA。随后销毁 Active Task 授权并进入 Candidate Ready。失败不提交，音乐/结构验证失败时保留 Candidate 修改并恢复 Task `editing`。
 
 ### 12.5 不向 Agent 暴露
 
@@ -1009,11 +1015,12 @@ Validation 对 Agent 的错误输出必须保持 bounded 且可修复：
 - Play / Pause / Preview Switch；
 - Git、文件或导出路径；
 - Track 结构修改；
-- P0 Sound / Effect / Mix 工具。
+- 自定义 DSP 及效果器链。
 
-P1 增加：
+S1–S3 提供以下工具，写入必须为 `wholeProject` 中授权的轨道：
 
 - `listSoundOptions`；
+- `getTrackSound`；
 - `updateTrackSound`；
 - `updateTrackMix`。
 
@@ -1112,21 +1119,21 @@ A2 的纯计算不要求持有 A1 Current serialized write。只有 Accept 对 `
 
 ### 13.5 Candidate authority and checkpoint
 
-P0 Candidate 允许产生业务差异的权威文件只有 `composition.abc`。
+Candidate 仅允许 `composition.abc` 和 `sound-config.json` 产生获准的业务差异。
 
 `finishTask` 前必须确认：
 
 ```text
 project.json == baseRevision:project.json
 no unexpected tracked changes
-no non-ignored untracked files
+no unexpected non-ignored untracked files
 ```
 
 成功 checkpoint：
 
 ```text
-git add -- composition.abc
-git commit --allow-empty
+git add -- composition.abc [sound-config.json]
+git commit --allow-empty --only -- composition.abc [sound-config.json]
 ```
 
 因此一个成功 Task 始终对应一个唯一 Candidate checkpoint SHA。Candidate checkpoint SHA 是 A3 内部实现，不进入 Renderer Product Contract。
@@ -1138,7 +1145,7 @@ Accept 只允许 Ready Candidate 且没有 Active Task。步骤：
 1. 通过 A3 baseline/authority/final validation；
 2. 进入 A1 `runSerializedWrite`；
 3. 再次确认 Current clean 与 `main HEAD == baseRevision`；
-4. 将 Candidate 最终 `composition.abc` 写入 Current 主工作区并 stage；
+4. 将审核过的检查点中的 ABC 和音色配置一起写入 Current 并 stage；
 5. 创建新的 `main` commit，内容无变化时也允许 empty commit；
 6. **该 `main` commit 成功即为 Accept 的业务线性化点**；
 7. Candidate 业务对象立即结束，发出新的 Current Revision；
@@ -1493,7 +1500,7 @@ Project close/open 任一步失败时不得进入“半切换”状态；旧 Pro
 
 ```text
 source Current HEAD tree
-→ copy project.json + composition.abc
+→ copy project.json + composition.abc + sound-config.json (or legacy defaults)
 → generate new projectId
 → init new Git repository
 → commit Initial Current
@@ -1515,7 +1522,7 @@ source Current HEAD tree
 
 - 所有正式导出只读取 clean Current `main` HEAD；
 - Candidate 不导出；
-- A5 在与 Accept/rollback 相同的项目级串行协调下捕获 `currentRevision + manifest + composition.abc`，随后释放协调器并对不可变 snapshot 重新编译和最终校验；
+- A5 在与 Accept/rollback 相同的项目级串行协调下捕获 `currentRevision + manifest + composition.abc + sound-config.json`，随后释放协调器并对不可变 snapshot 重新编译和最终校验；
 - 不复用可能过期的 MIDI、RuntimeSnapshot 或其他派生缓存；
 - A5 输出同一 revision 绑定的 `PreparedCurrentExport { projectId, currentRevision, canonicalAbc, midiFileBytes }`，并通过最小 typed `export.prepareCurrent → export.prepared/export.failed` Core IPC seam 交给桌面层；命令不接受 Candidate/source override；A5 不负责选择目标路径或写文件；
 - 目标文件由桌面导出层使用临时文件 + fsync + 原子 rename 完成。
@@ -1716,8 +1723,8 @@ repairAttempt, finalStatus, durationMs, modelConfigurationIdPerCall
 18. Accept 将 Candidate 最终树 squash 为一个新 Current Revision。
 19. P0 只保证恢复最后成功 Current。
 20. Candidate 不允许正式导出。
-21. P0 Agent 不修改音色、效果器和混音。
-22. P0 项目 Git 权威文件只有 `project.json` 和 `composition.abc`。
+21. Agent 只可按授权修改轨道预设与基础控制值。
+22. 新项目的 Git 权威文件包括 `project.json`、`composition.abc` 和 `sound-config.json`。
 23. Strands Agent Session、RuntimeSnapshot、MIDI 缓存和 Agent 对话不能成为工程事实；P0 不使用应用级 SQLite。
 24. API Key 不进入项目、Git、Strands Session Storage 或日志。
 25. 另存为不保留原项目 Git 历史。
@@ -1732,7 +1739,7 @@ repairAttempt, finalStatus, durationMs, modelConfigurationIdPerCall
 34. Candidate baseline 漂移后必须进入 `stale`，只允许 Reject。
 35. Scope Extension 只能扩大，Pending 期间形成写入 barrier，并以 requestId + scopeRevision 防止旧确认/旧结果生效。
 36. 普通 Candidate mutation 不排队，busy 返回 `TASK_BUSY`；Cancel/Reject 可以先失效授权。
-37. P0 Candidate 只有 `composition.abc` 可产生业务变化；checkpoint 只提交该文件，`project.json` 不得改变。
+37. Candidate 仅对乐谱和音色配置提交获准的业务变化，`project.json` 不得改变。
 38. 每个成功 Task 都产生唯一 Candidate checkpoint；每个成功 Accept 都产生唯一 Current Revision，均允许 empty commit。
 39. Accept 的线性化点是新 `main` commit 成功；Reject 的线性化点是 Candidate 授权失效。后续 cleanup 不得反向改变业务结果。
 40. 自动 Candidate cleanup 必须有持久化 cleanup marker 授权；无 marker 残留不恢复、不自动删除。

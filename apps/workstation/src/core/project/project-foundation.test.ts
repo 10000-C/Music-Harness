@@ -1,5 +1,12 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
+  serializeSoundConfig,
+} from '@agent-music/contracts';
+import { execFile } from 'node:child_process';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { GitAdapter } from './git-adapter.js';
@@ -39,6 +46,12 @@ describe('ProjectFoundation lifecycle', () => {
     await expect(
       access(join(projectPath, 'composition.abc')),
     ).resolves.toBeUndefined();
+    expect(await git.readMainFile(projectPath, 'sound-config.json')).toBe(
+      serializeSoundConfig(DEFAULT_SOUND_CONFIG),
+    );
+    expect((await foundation.readCleanCurrent()).soundConfig).toEqual(
+      DEFAULT_SOUND_CONFIG,
+    );
   });
 
   it('rejects a non-empty target directory', async () => {
@@ -140,6 +153,145 @@ describe('ProjectFoundation lifecycle', () => {
     expect(reopened.projectId).toBe(opened.projectId);
     expect(foundation.getProjectId()).toBe(opened.projectId);
   });
+});
+
+describe('ProjectFoundation sound authority', () => {
+  const accepted = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.guitar', {
+    presetId: 'nylon-guitar',
+    volume: 80,
+    brightness: 46,
+    pan: 51,
+  });
+
+  async function createLegacyCurrent(): Promise<string> {
+    await foundation.createProject(projectPath);
+    await foundation.closeProject();
+    await rm(join(projectPath, 'sound-config.json'));
+    await git.commitAuthorityFiles(
+      projectPath,
+      'Legacy Current without sound settings',
+    );
+    return git.mainRevision(projectPath);
+  }
+
+  it('opens legacy Current without writing defaults and creates a separate copy with defaults', async () => {
+    const revision = await createLegacyCurrent();
+    expect(await foundation.openProject(projectPath)).toMatchObject({
+      state: 'ready',
+      currentRevision: revision,
+    });
+    expect((await foundation.readCleanCurrent()).soundConfig).toBeUndefined();
+    expect(await git.statusPorcelain(projectPath)).toBe('');
+
+    const target = join(parent, 'copy');
+    await foundation.saveProjectAs(target);
+    expect(await git.readMainFile(target, 'sound-config.json')).toBe(
+      serializeSoundConfig(DEFAULT_SOUND_CONFIG),
+    );
+    expect(await git.mainRevision(projectPath)).toBe(revision);
+    await expect(
+      access(join(projectPath, 'sound-config.json')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each(['staged', 'untracked'])(
+    'removes a %s first sound edit only on explicit legacy recovery',
+    async (state) => {
+      const revision = await createLegacyCurrent();
+      const path = join(projectPath, 'sound-config.json');
+      await writeFile(path, serializeSoundConfig(accepted));
+      if (state === 'staged') {
+        await promisify(execFile)('git', [
+          '-C',
+          projectPath,
+          'add',
+          '--',
+          'sound-config.json',
+        ]);
+      }
+      expect((await foundation.openProject(projectPath)).state).toBe(
+        'recoveryRequired',
+      );
+      expect(await readFile(path, 'utf8')).toBe(serializeSoundConfig(accepted));
+      expect(await foundation.recoverCurrent()).toMatchObject({
+        state: 'ready',
+        currentRevision: revision,
+      });
+      expect(await git.statusPorcelain(projectPath)).toBe('');
+      await expect(access(path)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await foundation.readCleanCurrent()).soundConfig).toBeUndefined();
+    },
+  );
+
+  it('restores the accepted sound and carries only Current across Save As and reopen', async () => {
+    await foundation.createProject(projectPath);
+    const path = join(projectPath, 'sound-config.json');
+    const composition = (await foundation.readCleanCurrent()).compositionSource;
+    await writeFile(path, serializeSoundConfig(accepted));
+    await git.commitAuthorityFiles(projectPath, 'Accept guitar sound');
+    await foundation.closeProject();
+
+    const draft = join(projectPath, '.agent-music', 'worktrees', 'candidate');
+    await mkdir(draft, { recursive: true });
+    await writeFile(
+      join(draft, 'sound-config.json'),
+      serializeSoundConfig(DEFAULT_SOUND_CONFIG),
+    );
+    await writeFile(path, 'broken');
+    expect((await foundation.openProject(projectPath)).state).toBe(
+      'recoveryRequired',
+    );
+    expect(await readFile(path, 'utf8')).toBe('broken');
+    await foundation.recoverCurrent();
+    expect(await readFile(path, 'utf8')).toBe(serializeSoundConfig(accepted));
+
+    const target = join(parent, 'copy');
+    await foundation.saveProjectAs(target);
+    await foundation.closeProject();
+    await foundation.openProject(target);
+    expect(await foundation.readCleanCurrent()).toMatchObject({
+      soundConfig: accepted,
+      compositionSource: composition,
+    });
+    expect(await git.revisionCount(target)).toBe(1);
+    await expect(
+      access(join(target, '.agent-music', 'worktrees')),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  const invalidGuitar = (patch: { presetId: string } | { volume: number }) =>
+    JSON.stringify({
+      ...accepted,
+      tracks: {
+        ...accepted.tracks,
+        'track.guitar': { ...accepted.tracks['track.guitar'], ...patch },
+      },
+    });
+  it.each([
+    ['empty', ''],
+    ['malformed', '{'],
+    [
+      'unsupported version',
+      JSON.stringify({ ...DEFAULT_SOUND_CONFIG, formatVersion: 2 }),
+    ],
+    ['unknown instrument', invalidGuitar({ presetId: 'unknown-instrument' })],
+    ['volume out of range', invalidGuitar({ volume: 128 })],
+  ])(
+    'rejects invalid committed sound config (%s) without rewriting it',
+    async (_, source) => {
+      await foundation.createProject(projectPath);
+      await foundation.closeProject();
+      const path = join(projectPath, 'sound-config.json');
+      await writeFile(path, source);
+      await git.commitAuthorityFiles(projectPath, 'Damaged sound');
+      await expect(foundation.openProject(projectPath)).rejects.toMatchObject({
+        code: 'PROJECT_INVALID',
+        message: 'Invalid sound-config.json or unsupported sound library',
+      });
+      expect(await readFile(path, 'utf8')).toBe(source);
+      expect(await git.statusPorcelain(projectPath)).toBe('');
+    },
+  );
 });
 
 describe('ProjectFoundation Save As', () => {
