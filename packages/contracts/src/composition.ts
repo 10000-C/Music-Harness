@@ -1,3 +1,4 @@
+import { isSoundConfig, type SoundConfig } from './sound.js';
 import {
   TRACK_IDS,
   isTick,
@@ -47,6 +48,7 @@ export interface StandardMidiDocument {
 }
 
 export interface PlaybackCompilation {
+  readonly soundConfig?: SoundConfig;
   readonly midiDocument: StandardMidiDocument;
   readonly totalTicks: Tick;
   readonly trackIds: typeof TRACK_IDS;
@@ -164,7 +166,10 @@ export const isPlaybackCompilation = (
     return false;
   }
 
-  return isStandardMidiDocument(value.midiDocument, value.totalTicks);
+  return (
+    (value.soundConfig === undefined || isSoundConfig(value.soundConfig)) &&
+    isStandardMidiDocument(value.midiDocument, value.totalTicks)
+  );
 };
 
 export const isTimelineViewModel = (

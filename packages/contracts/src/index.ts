@@ -113,3 +113,5 @@ export type {
   ProjectManifest,
   ProjectOpenState,
 } from './project.js';
+
+export * from './sound.js';
