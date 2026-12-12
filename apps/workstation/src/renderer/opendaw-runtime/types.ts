@@ -4,6 +4,7 @@ import type {
   Tick,
   TickRange,
   TrackId,
+  TrackSound,
 } from '../b-contracts/index.js';
 
 export type RuntimeSource =
@@ -21,7 +22,9 @@ export type PlaybackCommand =
   | Readonly<{ type: 'seek'; tick: Tick }>
   | Readonly<{ type: 'setLoop'; range: TickRange | null }>
   | Readonly<{ type: 'setMute'; trackId: TrackId; muted: boolean }>
-  | Readonly<{ type: 'setSolo'; trackId: TrackId; solo: boolean }>;
+  | Readonly<{ type: 'setSolo'; trackId: TrackId; solo: boolean }>
+  | Readonly<{ type: 'previewSound'; trackId: TrackId; sound: TrackSound }>
+  | Readonly<{ type: 'auditionSound'; trackId: TrackId; sound: TrackSound }>;
 
 export type PlaybackTransportState = 'stopped' | 'paused' | 'playing';
 

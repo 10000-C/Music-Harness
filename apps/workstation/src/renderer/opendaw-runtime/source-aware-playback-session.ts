@@ -82,6 +82,19 @@ export class SourceAwarePlaybackSession {
 
   public send(command: PlaybackCommand): Promise<RuntimeOutcome> {
     if (this.#disposed) return Promise.resolve(this.disposedOutcome());
+    if (command.type === 'auditionSound' && this.#runtime === null) {
+      try {
+        this.ensureRuntime();
+      } catch {
+        return Promise.resolve(
+          this.failedOutcome(
+            'snapshot-load-failed',
+            'Playback engine could not start.',
+            false,
+          ),
+        );
+      }
+    }
     if (this.#runtime === null)
       return Promise.resolve(
         this.failedOutcome(
