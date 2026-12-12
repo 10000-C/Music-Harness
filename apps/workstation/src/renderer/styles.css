@@ -7476,3 +7476,13 @@ select {
     opacity: 0.5;
   }
 }
+
+.candidate-sound-diff {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #d4c6f3;
+  max-height: 3.1em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

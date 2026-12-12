@@ -1,0 +1,325 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import {
+  DEFAULT_SOUND_CONFIG,
+  TRACK_IDS,
+  getSoundPreset,
+  patchTrackSound,
+  sameTrackSound,
+  type CandidateId,
+  type ProjectId,
+  type SoundConfig,
+  type SoundEdit,
+  type SoundEditSource,
+  type TrackId,
+  type TrackSoundPatch,
+} from '@agent-music/contracts';
+import type {
+  LiveCandidateAdapter,
+  LiveCandidateState,
+} from '../core-client/live-candidate-adapter.js';
+import type {
+  RuntimeSource,
+  SourceAwarePlaybackAdapter,
+} from '../opendaw-runtime/index.js';
+import { trackPresentation } from './timeline/track-palette.js';
+
+interface SoundRevision {
+  readonly projectId: ProjectId;
+  readonly source: SoundEditSource;
+  readonly config: SoundConfig;
+}
+
+function useRevision(
+  projectId: ProjectId | undefined,
+  revision: string | undefined,
+  candidateId: CandidateId | null,
+) {
+  const [loaded, setLoaded] = useState<SoundRevision>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const bridge = window.agentMusic;
+    setError('');
+    if (!bridge || !projectId || !revision) {
+      setLoaded(undefined);
+      return;
+    }
+    let live = true;
+    const source: RuntimeSource =
+      candidateId === null
+        ? { kind: 'current', revision }
+        : { kind: 'candidate', candidateId, revision };
+    void bridge
+      .readPlaybackSnapshot(projectId, source)
+      .then((reply) => {
+        if (!live) return;
+        if (!reply.ok) {
+          setError(reply.userMessage);
+          return;
+        }
+        setLoaded({
+          projectId,
+          source: { revision, candidateId },
+          config:
+            reply.snapshot.compilation.soundConfig ?? DEFAULT_SOUND_CONFIG,
+        });
+      })
+      .catch(() => {
+        if (live) setError('Unable to read the track sound.');
+      });
+    return () => {
+      live = false;
+    };
+  }, [projectId, revision, candidateId]);
+  const match =
+    loaded &&
+    loaded.projectId === projectId &&
+    loaded.source.revision === revision &&
+    loaded.source.candidateId === candidateId;
+  return { value: match ? loaded : undefined, error };
+}
+
+export function changedSounds(
+  before: SoundConfig,
+  after: SoundConfig,
+): SoundEdit[] {
+  return TRACK_IDS.flatMap((trackId) => {
+    const a = before.tracks[trackId],
+      b = after.tracks[trackId];
+    if (sameTrackSound(a, b)) return [];
+    const patch: TrackSoundPatch = {
+      ...(a.presetId === b.presetId ? {} : { presetId: b.presetId }),
+      ...(a.volume === b.volume ? {} : { volume: b.volume }),
+      ...(a.brightness === b.brightness ? {} : { brightness: b.brightness }),
+      ...(a.pan === b.pan ? {} : { pan: b.pan }),
+    };
+    return [{ trackId, patch }];
+  });
+}
+
+function describeChanges(before: SoundConfig, after: SoundConfig): string[] {
+  return changedSounds(before, after).map(({ trackId, patch }) => {
+    const from = before.tracks[trackId];
+    const fields = [];
+    if (patch.presetId)
+      fields.push(
+        `${getSoundPreset(from.presetId).label} → ${getSoundPreset(patch.presetId).label}`,
+      );
+    for (const field of ['volume', 'brightness', 'pan'] as const)
+      if (patch[field] !== undefined)
+        fields.push(
+          `${field} ${String(from[field])} → ${String(patch[field])}`,
+        );
+    return `${trackPresentation[trackId].label}: ${fields.join(', ')}`;
+  });
+}
+
+interface Draft {
+  readonly base: SoundRevision;
+  readonly sound: SoundConfig;
+}
+export function useSoundReview({
+  projectId,
+  currentRevision,
+  source,
+  candidate,
+  adapter,
+  playback,
+  busy,
+  trackId,
+}: {
+  projectId: ProjectId | undefined;
+  currentRevision: string | undefined;
+  source: RuntimeSource | null | undefined;
+  candidate: LiveCandidateState | null;
+  adapter: RefObject<LiveCandidateAdapter | null>;
+  playback: RefObject<SourceAwarePlaybackAdapter | null>;
+  busy: boolean;
+  trackId: TrackId;
+}) {
+  const ref = candidate?.candidatePlaybackSnapshot;
+  const current = useRevision(projectId, currentRevision, null);
+  const staged = useRevision(
+    projectId,
+    ref?.revision,
+    ref?.candidateId ?? null,
+  );
+  const [draft, setDraft] = useState<Draft>();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const editingCandidate = source?.kind === 'candidate';
+  const base = editingCandidate ? staged.value : current.value;
+  const selected =
+    base &&
+    base.source.revision === source?.revision &&
+    base.source.candidateId ===
+      (source.kind === 'candidate' ? source.candidateId : null)
+      ? base
+      : undefined;
+  const activeId = editingCandidate ? source.candidateId : null;
+  const nextRevision = ref?.candidateId === activeId ? ref.revision : undefined;
+  useEffect(() => {
+    if (
+      !activeId ||
+      !nextRevision ||
+      saving ||
+      draft ||
+      nextRevision === source?.revision
+    )
+      return;
+    void playback.current
+      ?.load({
+        kind: 'candidate',
+        candidateId: activeId,
+        revision: nextRevision,
+      })
+      .then((result) => {
+        if (result.status === 'failed') setError(result.failure.message);
+      });
+  }, [activeId, nextRevision, source?.revision, saving, draft, playback]);
+  const stale =
+    !!draft &&
+    (draft.base.source.revision !== selected?.source.revision ||
+      draft.base.source.candidateId !== selected.source.candidateId ||
+      (!editingCandidate && !!ref));
+  const locked =
+    busy ||
+    saving ||
+    !selected ||
+    !!candidate?.task ||
+    candidate?.status === 'building' ||
+    candidate?.status === 'failed' ||
+    (!editingCandidate && !!ref) ||
+    stale;
+  const active = draft?.sound ?? selected?.config ?? DEFAULT_SOUND_CONFIG;
+  const sound = active.tracks[trackId];
+  useEffect(() => {
+    setDraft(undefined);
+    setError('');
+  }, [projectId]);
+  useEffect(() => {
+    if (!draft && !saving) return;
+    const guard = (event: BeforeUnloadEvent) => {
+      if (saving || !window.confirm('Discard unsaved sound changes and close?'))
+        event.preventDefault();
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => {
+      window.removeEventListener('beforeunload', guard);
+    };
+  }, [draft, saving]);
+
+  const audition = useCallback(
+    (
+      type: 'previewSound' | 'auditionSound',
+      id: TrackId,
+      config: SoundConfig,
+    ) => {
+      void playback.current
+        ?.send({ type, trackId: id, sound: config.tracks[id] })
+        .then((outcome) => {
+          if (outcome.status === 'failed') setError(outcome.failure.message);
+        });
+    },
+    [playback],
+  );
+  const undo = useCallback(() => {
+    if (!draft || savingRef.current) return;
+    for (const edit of changedSounds(draft.base.config, draft.sound))
+      audition('previewSound', edit.trackId, draft.base.config);
+    setDraft(undefined);
+    setError('');
+  }, [draft, audition]);
+  const confirmLeave = useCallback(() => {
+    if (savingRef.current) return false;
+    if (!draft) return true;
+    if (
+      !window.confirm(
+        'Discard the unsaved sound draft? Save it as a candidate first to keep it.',
+      )
+    )
+      return false;
+    undo();
+    return true;
+  }, [draft, undo]);
+
+  const change = (patch: TrackSoundPatch) => {
+    if (locked) return;
+    const next = patchTrackSound(active, trackId, patch);
+    setError('');
+    setDraft(
+      changedSounds(selected.config, next).length
+        ? { base: selected, sound: next }
+        : undefined,
+    );
+    audition('previewSound', trackId, next);
+  };
+  const save = async () => {
+    const owner = adapter.current;
+    if (!owner || !draft || locked || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const saved = await owner.saveSound(
+        draft.base.source,
+        changedSounds(draft.base.config, draft.sound),
+      );
+      if (adapter.current !== owner) return;
+      setDraft(undefined);
+      const result = await playback.current?.load({
+        kind: 'candidate',
+        ...saved,
+      });
+      if (result?.status === 'failed') setError(result.failure.message);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : 'Could not save the sound draft.',
+      );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+  return {
+    confirmLeave,
+    dirty: !!draft,
+    saving,
+    changes:
+      current.value && staged.value
+        ? describeChanges(current.value.config, staged.value.config)
+        : [],
+    notice:
+      error ||
+      current.error ||
+      staged.error ||
+      (stale && !saving
+        ? 'The source changed. Undo this draft and review the latest version.'
+        : !editingCandidate && ref
+          ? 'Select Candidate to edit its sound.'
+          : ''),
+    controls: {
+      sound,
+      disabled: locked,
+      editingCandidate,
+      saving,
+      dirty: !!draft,
+      onChange: change,
+      onResetDraft: undo,
+      onAudition: () => {
+        audition('auditionSound', trackId, active);
+      },
+      onSave: () => {
+        void save();
+      },
+    },
+  };
+}

@@ -81,6 +81,7 @@ import {
   ProjectSidebar,
   type WorkspaceView,
 } from './workspace/project-sidebar.js';
+import { useSoundReview } from './workspace/use-sound-review.js';
 import { ToneConsole } from './workspace/tone-console.js';
 import { ticksForBars } from './workspace/timeline/timeline-labels.js';
 import {
@@ -1145,8 +1146,20 @@ const LiveProjectWorkspace = () => {
     };
   }, [project?.projectId, project?.state]);
 
+  const review = useSoundReview({
+    projectId: project?.state === 'ready' ? project.projectId : undefined,
+    currentRevision: project?.currentRevision,
+    source: runtimeState?.activeSource,
+    candidate: candidateState,
+    adapter: candidateAdapter,
+    playback: playbackAdapter,
+    busy: busy || !!agentState?.isExecuting,
+    trackId: focusedTrackId,
+  });
+  const { confirmLeave } = review;
+
   const handleSendAgentMessage = useCallback(() => {
-    if (agentPrompt.trim().length === 0) return;
+    if (agentPrompt.trim().length === 0 || !confirmLeave()) return;
     const adapter = agentAdapter.current;
     if (adapter === null) return;
     const taskContext =
@@ -1158,7 +1171,7 @@ const LiveProjectWorkspace = () => {
         : undefined;
     void adapter.sendMessage(agentPrompt, taskContext);
     setAgentPrompt('');
-  }, [agentPrompt, candidateState?.task]);
+  }, [agentPrompt, candidateState?.task, confirmLeave]);
 
   const handleCancelAgentExecution = useCallback(() => {
     void agentAdapter.current?.cancel();
@@ -1193,8 +1206,14 @@ const LiveProjectWorkspace = () => {
       if (adapter === null || candidateState?.status !== 'ready') return;
       setBusy(true);
       try {
-        if (resolution === 'accept') await adapter.accept();
-        else await adapter.reject();
+        const events =
+          resolution === 'accept'
+            ? await adapter.accept()
+            : await adapter.reject();
+        const failed = events.find(
+          (event) => event.type === 'candidate.failed',
+        );
+        if (failed) throw new Error(failed.message);
         const committedRevision = adapter.getState().committedRevision;
         if (resolution === 'accept' && committedRevision !== null && project) {
           setProject((current) =>
@@ -1379,7 +1398,8 @@ const LiveProjectWorkspace = () => {
         );
         return;
       }
-      if (chosen.cancelled || chosen.path === undefined) return;
+      if (chosen.cancelled || chosen.path === undefined || !confirmLeave())
+        return;
 
       if ((purpose === 'open' || purpose === 'create') && project !== null) {
         setPendingSwitch({ purpose, path: chosen.path });
@@ -1395,7 +1415,7 @@ const LiveProjectWorkspace = () => {
             : { type: 'project.saveAs', requestId, targetPath: chosen.path },
       );
     },
-    [dispatch, project],
+    [dispatch, project, confirmLeave],
   );
 
   const projectName =
@@ -1751,14 +1771,15 @@ const LiveProjectWorkspace = () => {
                 ) : candidateState?.status === 'ready' ? (
                   <CandidateStage
                     title="Candidate ready to review"
+                    soundChanges={review.changes}
                     details={undefined}
                     previewingCandidate={previewingCandidate}
-                    busy={busy}
+                    busy={busy || review.saving || !!agentState?.isExecuting}
                     candidateAuditionAvailable={
                       candidateState.candidatePlaybackSnapshot !== null
                     }
                     onReviewCurrent={() => {
-                      if (project.state === 'ready')
+                      if (project.state === 'ready' && confirmLeave())
                         void loadPlaybackSource({
                           kind: 'current',
                           revision: project.currentRevision,
@@ -1766,15 +1787,19 @@ const LiveProjectWorkspace = () => {
                     }}
                     onReviewCandidate={() => {
                       const ref = candidateState.candidatePlaybackSnapshot;
-                      if (ref)
+                      if (ref && confirmLeave())
                         void loadPlaybackSource({
                           kind: 'candidate',
                           candidateId: ref.candidateId,
                           revision: ref.revision,
                         });
                     }}
-                    onAccept={() => void resolveCandidate('accept')}
-                    onReject={() => void resolveCandidate('reject')}
+                    onAccept={() => {
+                      if (confirmLeave()) void resolveCandidate('accept');
+                    }}
+                    onReject={() => {
+                      if (confirmLeave()) void resolveCandidate('reject');
+                    }}
                   />
                 ) : null}
                 <section className="utility-view" aria-label="Project controls">
@@ -1802,13 +1827,14 @@ const LiveProjectWorkspace = () => {
                     </button>
                     <button
                       type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() =>
-                        void dispatch({
-                          type: 'project.close',
-                          requestId: liveRequestId('close'),
-                        })
-                      }
+                      disabled={busy || review.saving || !coreReady}
+                      onClick={() => {
+                        if (confirmLeave())
+                          void dispatch({
+                            type: 'project.close',
+                            requestId: liveRequestId('close'),
+                          });
+                      }}
                     >
                       Close project
                     </button>
@@ -1839,6 +1865,8 @@ const LiveProjectWorkspace = () => {
                       }
                     />
                     <ToneConsole
+                      {...review.controls}
+                      notice={review.notice || undefined}
                       trackId={focusedTrackId}
                       muted={mutedTrackIds.has(focusedTrackId)}
                       soloed={soloTrackIds.has(focusedTrackId)}

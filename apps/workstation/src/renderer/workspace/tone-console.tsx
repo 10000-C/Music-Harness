@@ -26,6 +26,7 @@ interface ToneConsoleProps {
   readonly sound?: TrackSound;
   readonly disabled?: boolean;
   readonly dirty?: boolean;
+  readonly notice?: string | undefined;
   readonly saving?: boolean;
   readonly editingCandidate?: boolean;
   readonly onChange?: (patch: TrackSoundPatch) => void;
@@ -71,6 +72,7 @@ function TrackInspector({
   sound = DEFAULT_SOUND_CONFIG.tracks[trackId],
   disabled = false,
   dirty = false,
+  notice,
   saving = false,
   editingCandidate = false,
   onChange,
@@ -117,7 +119,7 @@ function TrackInspector({
           Sound character · {track.label}
         </h2>
         <span className="tone-console__status" role="status">
-          {editingCandidate ? 'Editing Candidate' : 'Current'}
+          {notice ?? (editingCandidate ? 'Editing Candidate' : 'Current')}
           {dirty && ' · Draft'}
         </span>
         <div
@@ -183,7 +185,7 @@ function TrackInspector({
         <div className="tone-console__row">
           <button
             type="button"
-            disabled={locked || !dirty || !onResetDraft}
+            disabled={saving || !dirty || !onResetDraft}
             onClick={() => onResetDraft?.()}
           >
             Undo draft
