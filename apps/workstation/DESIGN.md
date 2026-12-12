@@ -34,3 +34,14 @@ typography:
 - **Six-Track Acoustic Palette**: Equally balanced luminance with clear hue separation across Drums (Terracotta Rose), Bass (Seafoam Teal), Guitar (Warm Ochre), Piano (Periwinkle Slate), Strings (Dusty Orchid), and Winds (Sage Moss).
 - **Authoritative Safety Signaling**: Current/Candidate status remains clearly visible in the header; Candidate review shifts the ambient top wash subtly and provides a tactile A/B segmented switcher.
 - **Clean CSS Architecture**: Single-pass semantic token stylesheet with zero `!important` override chains and visible thin studio scrollbars.
+
+## Visual Verification Gate
+
+Unit tests alone (`renderToStaticMarkup`) cannot catch stacking-context occlusion, font fallbacks, alignment drift, or CSS specificity regressions. After any UI change, run:
+
+```bash
+pnpm --filter @agent-music/workstation build
+pnpm --filter @agent-music/workstation verify:ui
+```
+
+This launches the real Electron renderer (`1440×900`), asserts real DOM geometry (`elementFromPoint` hit-testing for popovers/menus, 3-column header alignment, timeline/playhead alignment, interactive pointer scrubbing, `Inter` font loading, primary CTA fill contrast, and zero horizontal overflow), and writes full-resolution screenshots to `apps/workstation/out/visual-audit/` for direct visual inspection.
