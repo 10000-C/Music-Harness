@@ -626,4 +626,187 @@ describe('LiveAgentAdapter', () => {
       { role: 'assistant', text: 'Partial thought [Cancelled]' },
     ]);
   });
+
+  it('initializes an active session automatically when sendMessage runs before initialization finishes', async () => {
+    const { bridge, dispatchAgent } = createFakeBridge();
+    dispatchAgent
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.active',
+          requestId: 'req-active',
+          session: {
+            sessionId,
+            projectId,
+            createdAt: '2026-09-11T00:00:00.000Z',
+          },
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.listed',
+          requestId: 'req-list',
+          sessions: [
+            { sessionId, projectId, createdAt: '2026-09-11T00:00:00.000Z' },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: 'req-send',
+          executionId,
+        },
+      });
+
+    const adapter = createLiveAgentAdapter({ projectId, bridge });
+    const onQueued = vi.fn();
+    const accepted = await adapter.sendMessage(
+      'Layer a bright arpeggio on top',
+      undefined,
+      { onQueued },
+    );
+
+    expect(accepted).toBe(true);
+    expect(onQueued).toHaveBeenCalledTimes(1);
+    expect(adapter.getState().activeSession?.sessionId).toBe(sessionId);
+    expect(adapter.getState().messages).toEqual([
+      { role: 'user', text: 'Layer a bright arpeggio on top' },
+    ]);
+    expect(adapter.getState().isExecuting).toBe(true);
+  });
+
+  it('does not invoke onQueued or swallow the prompt when Agent is unavailable during initialization', async () => {
+    const { bridge, dispatchAgent } = createFakeBridge();
+    dispatchAgent.mockResolvedValueOnce({
+      ok: false,
+      code: 'AGENT_UNAVAILABLE',
+      userMessage: 'Agent service is not ready.',
+    });
+
+    const adapter = createLiveAgentAdapter({ projectId, bridge });
+    const onQueued = vi.fn();
+    const accepted = await adapter.sendMessage(
+      'Keep my draft intact',
+      undefined,
+      { onQueued },
+    );
+
+    expect(accepted).toBe(false);
+    expect(onQueued).not.toHaveBeenCalled();
+    expect(adapter.getState().messages).toEqual([]);
+    expect(adapter.getState().error).toEqual({
+      code: 'AGENT_UNAVAILABLE',
+      message: 'Agent service is not ready.',
+    });
+
+    // Once Agent comes ready, sending retries initialization and succeeds cleanly.
+    dispatchAgent
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.active',
+          requestId: 'req-active',
+          session: {
+            sessionId,
+            projectId,
+            createdAt: '2026-09-11T00:00:00.000Z',
+          },
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.listed',
+          requestId: 'req-list',
+          sessions: [
+            { sessionId, projectId, createdAt: '2026-09-11T00:00:00.000Z' },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: 'req-send',
+          executionId,
+        },
+      });
+
+    const retryAccepted = await adapter.sendMessage(
+      'Keep my draft intact',
+      undefined,
+      { onQueued },
+    );
+    expect(retryAccepted).toBe(true);
+    expect(onQueued).toHaveBeenCalledTimes(1);
+    expect(adapter.getState().messages).toEqual([
+      { role: 'user', text: 'Keep my draft intact' },
+    ]);
+  });
+
+  it('re-opens the session and retries once if agent.message.send returns SESSION_NOT_ACTIVE', async () => {
+    const { bridge, dispatchAgent } = createFakeBridge();
+    const session = {
+      sessionId,
+      projectId,
+      createdAt: '2026-09-11T00:00:00.000Z',
+    };
+    dispatchAgent
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.active',
+          requestId: 'req-active',
+          session,
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.listed',
+          requestId: 'req-list',
+          sessions: [session],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'SESSION_NOT_ACTIVE',
+        userMessage: 'Agent message must target the active Project Session',
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.opened',
+          requestId: 'req-reopen',
+          session,
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: 'req-send-retry',
+          executionId,
+        },
+      });
+
+    const adapter = createLiveAgentAdapter({ projectId, bridge });
+    await adapter.initialize();
+    const accepted = await adapter.sendMessage('Soften the snare velocity');
+
+    expect(accepted).toBe(true);
+    expect(adapter.getState().isExecuting).toBe(true);
+    expect(adapter.getState().activeExecutionId).toBe(executionId);
+    expect(adapter.getState().error).toBeNull();
+    expect(adapter.getState().messages).toEqual([
+      { role: 'user', text: 'Soften the snare velocity' },
+    ]);
+  });
 });

@@ -39,7 +39,8 @@ export interface LiveAgentAdapter {
   sendMessage(
     text: string,
     task?: { taskId: TaskId; candidateId: CandidateId },
-  ): Promise<void>;
+    options?: { readonly onQueued?: () => void },
+  ): Promise<boolean>;
   cancel(): Promise<void>;
   dispose(): void;
 }
@@ -66,8 +67,13 @@ export const createLiveAgentAdapter = ({
   const listeners = new Set<(current: LiveAgentState) => void>();
   const settledWaiters = new Set<() => void>();
   const earlyExecutionEvents: AgentEvent[] = [];
+  let disposed = false;
+  let initializePromise: Promise<void> | null = null;
+  const readState = (): LiveAgentState => state;
+  const isDisposed = (): boolean => disposed;
 
   const setState = (patch: Partial<LiveAgentState>): void => {
+    if (isDisposed()) return;
     state = Object.freeze({
       ...state,
       ...patch,
@@ -81,6 +87,7 @@ export const createLiveAgentAdapter = ({
   };
 
   const handleAgentEvent = (event: AgentEvent): void => {
+    if (isDisposed()) return;
     if (event.projectId !== state.projectId) return;
     if (event.sessionId !== state.activeSession?.sessionId) return;
     if (!state.isExecuting) return;
@@ -198,46 +205,71 @@ export const createLiveAgentAdapter = ({
   };
 
   const initialize = async (): Promise<void> => {
-    try {
-      const activeOutcome = await bridge.dispatchAgent({
-        type: 'agent.session.getActive',
-        requestId: createRequestId('get-active'),
-        projectId: state.projectId,
-      });
+    if (isDisposed() || readState().activeSession !== null) return;
+    if (initializePromise !== null) {
+      await initializePromise;
+      return;
+    }
 
-      if (
-        activeOutcome.ok &&
-        activeOutcome.result.type === 'agent.session.active'
-      ) {
-        const session = activeOutcome.result.session;
-        const messages = activeOutcome.result.messages ?? [];
-        if (session !== undefined) {
+    const run = (async () => {
+      try {
+        const activeOutcome = await bridge.dispatchAgent({
+          type: 'agent.session.getActive',
+          requestId: createRequestId('get-active'),
+          projectId: readState().projectId,
+        });
+        if (isDisposed()) return;
+
+        if (
+          activeOutcome.ok &&
+          activeOutcome.result.type === 'agent.session.active'
+        ) {
+          const session = activeOutcome.result.session;
+          const messages = activeOutcome.result.messages ?? [];
+          if (session !== undefined) {
+            setState({
+              activeSession: session,
+              messages,
+              error: null,
+            });
+            void listSessions();
+            return;
+          }
+        } else if (!activeOutcome.ok) {
           setState({
-            activeSession: session,
-            messages,
-            error: null,
+            error: {
+              code: activeOutcome.code,
+              message: activeOutcome.userMessage,
+            },
           });
-          void listSessions();
           return;
         }
-      }
 
-      const sessions = await listSessions();
-      if (sessions.length > 0 && sessions[0] !== undefined) {
-        await openSession(sessions[0].sessionId);
-      } else {
-        await createSession();
+        const sessions = await listSessions();
+        if (isDisposed()) return;
+        if (sessions.length > 0 && sessions[0] !== undefined) {
+          await openSession(sessions[0].sessionId);
+        } else {
+          await createSession();
+        }
+      } catch (error: unknown) {
+        setState({
+          error: {
+            code: 'AGENT_INIT_FAILED',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Could not initialize Agent session.',
+          },
+        });
       }
-    } catch (error: unknown) {
-      setState({
-        error: {
-          code: 'AGENT_INIT_FAILED',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Could not initialize Agent session.',
-        },
-      });
+    })();
+
+    initializePromise = run;
+    try {
+      await run;
+    } finally {
+      if (initializePromise === run) initializePromise = null;
     }
   };
 
@@ -315,45 +347,96 @@ export const createLiveAgentAdapter = ({
   const sendMessage = async (
     text: string,
     task?: { taskId: TaskId; candidateId: CandidateId },
-  ): Promise<void> => {
-    if (state.isExecuting) {
+    options?: { readonly onQueued?: () => void },
+  ): Promise<boolean> => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0 || isDisposed()) return false;
+
+    if (readState().isExecuting) {
       setState({
         error: {
           code: 'EXECUTION_IN_PROGRESS',
           message: 'Wait for the current Agent operation to finish.',
         },
       });
-      return;
-    }
-    if (state.activeSession === null) {
-      setState({
-        error: {
-          code: 'NO_ACTIVE_SESSION',
-          message: 'Cannot send message without an active session.',
-        },
-      });
-      return;
+      return false;
     }
 
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
+    if (readState().activeSession === null) {
+      await initialize();
+      const afterInit = readState();
+      if (isDisposed() || afterInit.isExecuting) return false;
+      if (afterInit.activeSession === null) {
+        if (afterInit.error === null) {
+          setState({
+            error: {
+              code: 'NO_ACTIVE_SESSION',
+              message: 'Cannot send message without an active session.',
+            },
+          });
+        }
+        return false;
+      }
+    }
 
+    const active = readState().activeSession;
+    if (active === null) return false;
+    let targetSessionId = active.sessionId;
     setState({
-      messages: [...state.messages, { role: 'user', text: trimmed }],
+      messages: [...readState().messages, { role: 'user', text: trimmed }],
       isExecuting: true,
       streamingText: '',
       error: null,
     });
+    options?.onQueued?.();
 
-    try {
-      const outcome = await bridge.dispatchAgent({
+    const dispatchSend = (sessionId: AgentSessionId) =>
+      bridge.dispatchAgent({
         type: 'agent.message.send',
         requestId: createRequestId('send-message'),
-        projectId: state.projectId,
-        sessionId: state.activeSession.sessionId,
+        projectId: readState().projectId,
+        sessionId,
         text: trimmed,
         ...(task !== undefined ? { task } : {}),
       });
+
+    try {
+      let outcome = await dispatchSend(targetSessionId);
+      if (isDisposed()) return true;
+
+      if (!outcome.ok && outcome.code === 'SESSION_NOT_ACTIVE') {
+        const reopen = await bridge.dispatchAgent({
+          type: 'agent.session.open',
+          requestId: createRequestId('reopen'),
+          projectId: readState().projectId,
+          sessionId: targetSessionId,
+        });
+        if (isDisposed()) return true;
+        if (reopen.ok && reopen.result.type === 'agent.session.opened') {
+          targetSessionId = reopen.result.session.sessionId;
+          setState({ activeSession: reopen.result.session });
+          outcome = await dispatchSend(targetSessionId);
+        } else {
+          const recreated = await bridge.dispatchAgent({
+            type: 'agent.session.create',
+            requestId: createRequestId('recreate'),
+            projectId: readState().projectId,
+          });
+          if (isDisposed()) return true;
+          if (
+            recreated.ok &&
+            recreated.result.type === 'agent.session.created'
+          ) {
+            targetSessionId = recreated.result.session.sessionId;
+            setState({
+              activeSession: recreated.result.session,
+              sessions: [...readState().sessions, recreated.result.session],
+            });
+            outcome = await dispatchSend(targetSessionId);
+          }
+        }
+      }
+      if (isDisposed()) return true;
 
       if (outcome.ok && outcome.result.type === 'agent.message.accepted') {
         setState({ activeExecutionId: outcome.result.executionId });
@@ -370,6 +453,7 @@ export const createLiveAgentAdapter = ({
           error: { code: outcome.code, message: outcome.userMessage },
         });
       }
+      return true;
     } catch (error: unknown) {
       earlyExecutionEvents.length = 0;
       setState({
@@ -382,6 +466,7 @@ export const createLiveAgentAdapter = ({
               : 'Failed to dispatch message to agent.',
         },
       });
+      return true;
     }
   };
 
@@ -417,6 +502,7 @@ export const createLiveAgentAdapter = ({
   };
 
   const dispose = (): void => {
+    disposed = true;
     earlyExecutionEvents.length = 0;
     for (const waiter of [...settledWaiters]) waiter();
     listeners.clear();

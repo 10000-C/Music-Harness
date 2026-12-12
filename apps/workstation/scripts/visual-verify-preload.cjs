@@ -17,21 +17,49 @@ const PPQ = 960;
 // Minimal valid Format 1 Standard MIDI file (tempo 112 BPM, 1 note, 4 bars @ 960 PPQ)
 const buildMinimalMidiBytes = () => {
   const header = [
-    0x4d, 0x54, 0x68, 0x64, // MThd
-    0x00, 0x00, 0x00, 0x06, // length 6
-    0x00, 0x01, // format 1
-    0x00, 0x01, // 1 track
-    (PPQ >> 8) & 0xff, PPQ & 0xff, // PPQ = 960
+    0x4d,
+    0x54,
+    0x68,
+    0x64, // MThd
+    0x00,
+    0x00,
+    0x00,
+    0x06, // length 6
+    0x00,
+    0x01, // format 1
+    0x00,
+    0x01, // 1 track
+    (PPQ >> 8) & 0xff,
+    PPQ & 0xff, // PPQ = 960
   ];
   const trackEvents = [
-    0x00, 0xff, 0x51, 0x03, 0x08, 0x2a, 0xc3, // Tempo ~112 BPM
-    0x00, 0x90, 0x3c, 0x50, // Note On C4 vel 80
-    0x8f, 0x00, 0x80, 0x3c, 0x00, // Note Off after 1920 ticks
-    0x00, 0xff, 0x2f, 0x00, // End of track
+    0x00,
+    0xff,
+    0x51,
+    0x03,
+    0x08,
+    0x2a,
+    0xc3, // Tempo ~112 BPM
+    0x00,
+    0x90,
+    0x3c,
+    0x50, // Note On C4 vel 80
+    0x8f,
+    0x00,
+    0x80,
+    0x3c,
+    0x00, // Note Off after 1920 ticks
+    0x00,
+    0xff,
+    0x2f,
+    0x00, // End of track
   ];
   const len = trackEvents.length;
   const trackHeader = [
-    0x4d, 0x54, 0x72, 0x6b, // MTrk
+    0x4d,
+    0x54,
+    0x72,
+    0x6b, // MTrk
     (len >> 24) & 0xff,
     (len >> 16) & 0xff,
     (len >> 8) & 0xff,
@@ -211,6 +239,59 @@ const candidateListeners = new Set();
 const agentListeners = new Set();
 let candidateReady = false;
 let candidateSequence = 0;
+let activeAgentExecution = null;
+let agentExecutionSeq = 0;
+const agentSessionSummaries = [
+  {
+    sessionId: SESSION_ID_1,
+    projectId: PROJECT_ID,
+    createdAt: '2026-12-12T10:00:00Z',
+  },
+  {
+    sessionId: SESSION_ID_2,
+    projectId: PROJECT_ID,
+    createdAt: '2026-12-12T11:00:00Z',
+  },
+];
+const agentInitialMessages = [
+  {
+    role: 'user',
+    text: 'Keep the groove tight on Drums and Bass across bars 1–4.',
+  },
+  {
+    role: 'assistant',
+    text: 'Locked the drums and bass pocket across bars 1–4 while keeping your Current untouched.',
+  },
+  {
+    role: 'user',
+    text: 'Give the Piano chords a warmer voicing in the middle register.',
+  },
+  {
+    role: 'assistant',
+    text: 'Shifted the piano voicings closer to middle C for a warmer acoustic balance.',
+  },
+  {
+    role: 'user',
+    text: 'Add gentle string swells across bars 2–4 without crowding the guitar.',
+  },
+  {
+    role: 'assistant',
+    text: 'Staged a restrained string swell in bars 2–4 so the guitar motif stays clear in front.',
+  },
+  {
+    role: 'user',
+    text: 'Add a subtle wind counter-melody entering on bar 3 beat 3.',
+  },
+  {
+    role: 'assistant',
+    text: 'Added a soft winds counter-line starting at bar 3 beat 3 that resolves cleanly into bar 4.',
+  },
+];
+let activeSessionId = SESSION_ID_1;
+const sessionMessages = new Map([
+  [SESSION_ID_1, [...agentInitialMessages]],
+  [SESSION_ID_2, []],
+]);
 
 const buildCandidateSnapshot = () => ({
   projectId: PROJECT_ID,
@@ -291,47 +372,117 @@ const bridge = {
   dispatchOperation: async () => ({ ok: true }),
   onOperationEvent: () => () => undefined,
   dispatchAgent: async (command) => {
-    if (command.type === 'agent.listSessions') {
+    if (command.type === 'agent.session.getActive') {
+      const session =
+        agentSessionSummaries.find((s) => s.sessionId === activeSessionId) ??
+        agentSessionSummaries[0];
       return {
         ok: true,
         result: {
-          sessions: [
-            {
-              sessionId: SESSION_ID_1,
-              projectId: PROJECT_ID,
-              createdAt: '2026-12-12T10:00:00Z',
-              updatedAt: '2026-12-12T10:05:00Z',
-            },
-            {
-              sessionId: SESSION_ID_2,
-              projectId: PROJECT_ID,
-              createdAt: '2026-12-12T11:00:00Z',
-              updatedAt: '2026-12-12T11:05:00Z',
-            },
-          ],
+          type: 'agent.session.active',
+          requestId: command.requestId,
+          session,
+          messages: [...(sessionMessages.get(session.sessionId) ?? [])],
         },
       };
     }
-    if (command.type === 'agent.openSession' || command.type === 'agent.createSession') {
+    if (command.type === 'agent.session.list') {
       return {
         ok: true,
         result: {
-          session: {
-            sessionId: command.sessionId || SESSION_ID_1,
-            projectId: PROJECT_ID,
-            createdAt: '2026-12-12T10:00:00Z',
-            updatedAt: '2026-12-12T10:05:00Z',
-          },
-          messages: [
-            {
-              role: 'user',
-              text: 'Add warm string swells across bars 2–4 while keeping the bass groove tight.',
-            },
-            {
-              role: 'assistant',
-              text: 'I can stage a gentle string swell in bars 2–4 without changing your saved Current. Audition the variation when ready.',
-            },
-          ],
+          type: 'agent.session.listed',
+          requestId: command.requestId,
+          sessions: [...agentSessionSummaries],
+        },
+      };
+    }
+    if (command.type === 'agent.session.open') {
+      const session =
+        agentSessionSummaries.find((s) => s.sessionId === command.sessionId) ??
+        agentSessionSummaries[0];
+      activeSessionId = session.sessionId;
+      return {
+        ok: true,
+        result: {
+          type: 'agent.session.opened',
+          requestId: command.requestId,
+          session,
+          messages: [...(sessionMessages.get(session.sessionId) ?? [])],
+        },
+      };
+    }
+    if (command.type === 'agent.session.create') {
+      const created = {
+        sessionId: `00000000-0000-4000-8000-000000000${String(103 + agentSessionSummaries.length)}`,
+        projectId: PROJECT_ID,
+        createdAt: new Date().toISOString(),
+      };
+      agentSessionSummaries.push(created);
+      sessionMessages.set(created.sessionId, []);
+      activeSessionId = created.sessionId;
+      return {
+        ok: true,
+        result: {
+          type: 'agent.session.created',
+          requestId: command.requestId,
+          session: created,
+        },
+      };
+    }
+    if (command.type === 'agent.message.send') {
+      agentExecutionSeq += 1;
+      const executionId = `00000000-0000-4000-8000-0000000009${String(agentExecutionSeq).padStart(2, '0')}`;
+      const list = sessionMessages.get(command.sessionId) ?? [];
+      list.push({ role: 'user', text: command.text });
+      sessionMessages.set(command.sessionId, list);
+      activeAgentExecution = {
+        projectId: command.projectId,
+        sessionId: command.sessionId,
+        executionId,
+      };
+      setTimeout(() => {
+        if (
+          !activeAgentExecution ||
+          activeAgentExecution.executionId !== executionId
+        )
+          return;
+        for (const listener of agentListeners) {
+          listener({
+            type: 'agent.toolStatus',
+            projectId: command.projectId,
+            sessionId: command.sessionId,
+            executionId,
+            callId: 'call-1',
+            toolName: 'getScopedComposition',
+            status: 'running',
+          });
+        }
+      }, 40);
+      return {
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: command.requestId,
+          executionId,
+        },
+      };
+    }
+    if (command.type === 'agent.execution.cancel') {
+      if (activeAgentExecution) {
+        const exec = activeAgentExecution;
+        activeAgentExecution = null;
+        for (const listener of agentListeners) {
+          listener({
+            type: 'agent.executionCancelled',
+            ...exec,
+          });
+        }
+      }
+      return {
+        ok: true,
+        result: {
+          type: 'agent.execution.cancelAccepted',
+          requestId: command.requestId,
         },
       };
     }
@@ -385,6 +536,28 @@ contextBridge.exposeInMainWorld('__visualAudit', {
     };
     for (const listener of candidateListeners) {
       listener(notification);
+    }
+  },
+  completeAgentTurn: (replyText) => {
+    if (!activeAgentExecution) return;
+    const exec = activeAgentExecution;
+    activeAgentExecution = null;
+    const text =
+      replyText ||
+      'Added a subtle acoustic fingerpicking lift to the guitar track for bars 3–4.';
+    const list = sessionMessages.get(exec.sessionId) ?? [];
+    list.push({ role: 'assistant', text });
+    sessionMessages.set(exec.sessionId, list);
+    for (const listener of agentListeners) {
+      listener({
+        type: 'agent.textDelta',
+        ...exec,
+        text,
+      });
+      listener({
+        type: 'agent.executionCompleted',
+        ...exec,
+      });
     }
   },
 });

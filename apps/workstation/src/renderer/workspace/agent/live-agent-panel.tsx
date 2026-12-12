@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef } from 'react';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/PaperPlaneTilt';
@@ -45,6 +46,8 @@ export const LiveAgentPanel = ({
   onCreateSession,
   onSelectSession,
 }: LiveAgentPanelProps) => {
+  const composerId = useId();
+  const messagesRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
   const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
@@ -53,6 +56,19 @@ export const LiveAgentPanel = ({
   const sessions = state?.sessions ?? [];
   const activity = state?.toolActivity ?? [];
   const usingTools = activity.some((call) => call.status === 'running');
+
+  useEffect(() => {
+    const container = messagesRef.current;
+    if (container === null) return undefined;
+    const scrollToBottom = (): void => {
+      container.scrollTop = container.scrollHeight;
+    };
+    scrollToBottom();
+    const frame = window.requestAnimationFrame(scrollToBottom);
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [messages.length, streamingText, isExecuting, activity.length, error]);
   const activeSessionIndex =
     activeSession === null
       ? -1
@@ -108,7 +124,11 @@ export const LiveAgentPanel = ({
       </header>
 
       <div className="agent-chat__thread">
-        <div className="agent-chat__messages" aria-live="polite">
+        <div
+          ref={messagesRef}
+          className="agent-chat__messages"
+          aria-live="polite"
+        >
           {!projectOpen ? null : (
             <>
               {messages.length === 0 && streamingText.length === 0 && (
@@ -212,9 +232,12 @@ export const LiveAgentPanel = ({
           </section>
         )}
       </div>
-      <label className="agent-composer">
-        <span className="sr-only">Message Music Harness</span>
+      <div className="agent-composer">
+        <label htmlFor={composerId} className="sr-only">
+          Message Music Harness
+        </label>
         <textarea
+          id={composerId}
           rows={3}
           value={prompt}
           disabled={!projectOpen || isExecuting}
@@ -230,6 +253,7 @@ export const LiveAgentPanel = ({
           }}
           onKeyDown={(event) => {
             if (
+              !event.nativeEvent.isComposing &&
               event.key === 'Enter' &&
               (event.metaKey || event.ctrlKey) &&
               projectOpen &&
@@ -260,7 +284,7 @@ export const LiveAgentPanel = ({
           </button>
         )}
         <small>Ctrl/⌘ ↵ to send request</small>
-      </label>
+      </div>
     </aside>
   );
 };

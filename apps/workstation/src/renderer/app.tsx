@@ -883,6 +883,7 @@ const LiveProjectWorkspace = () => {
   const [agentState, setAgentState] = useState<LiveAgentState | null>(null);
   const [agentPrompt, setAgentPrompt] = useState('');
   const agentAdapter = useRef<LiveAgentAdapter | null>(null);
+  const sendingAgentMessage = useRef(false);
   const exportAdapter = useRef<CurrentExportAdapter | null>(null);
   const exportAbortController = useRef<AbortController | null>(null);
   const [selectedExportPaths, setSelectedExportPaths] = useState<
@@ -1127,7 +1128,17 @@ const LiveProjectWorkspace = () => {
       adapter.dispose();
       if (agentAdapter.current === adapter) agentAdapter.current = null;
     };
-  }, [project?.projectId, project?.state, project?.currentRevision]);
+  }, [project?.projectId, project?.state]);
+
+  useEffect(() => {
+    if (project?.state !== 'ready' || serviceSnapshot?.agent !== 'ready') {
+      return;
+    }
+    const adapter = agentAdapter.current;
+    if (adapter !== null && adapter.getState().activeSession === null) {
+      void adapter.initialize();
+    }
+  }, [project?.projectId, project?.state, serviceSnapshot?.agent]);
 
   useEffect(() => {
     exportAbortController.current?.abort();
@@ -1165,7 +1176,13 @@ const LiveProjectWorkspace = () => {
   const { confirmLeave } = review;
 
   const handleSendAgentMessage = useCallback(() => {
-    if (agentPrompt.trim().length === 0 || !confirmLeave()) return;
+    const draftPrompt = agentPrompt;
+    if (
+      draftPrompt.trim().length === 0 ||
+      sendingAgentMessage.current ||
+      !confirmLeave()
+    )
+      return;
     const adapter = agentAdapter.current;
     if (adapter === null) return;
     const taskContext =
@@ -1175,8 +1192,16 @@ const LiveProjectWorkspace = () => {
             candidateId: candidateState.task.candidateId,
           }
         : undefined;
-    void adapter.sendMessage(agentPrompt, taskContext);
-    setAgentPrompt('');
+    sendingAgentMessage.current = true;
+    void adapter
+      .sendMessage(draftPrompt, taskContext, {
+        onQueued: () => {
+          setAgentPrompt((current) => (current === draftPrompt ? '' : current));
+        },
+      })
+      .finally(() => {
+        sendingAgentMessage.current = false;
+      });
   }, [agentPrompt, candidateState?.task, confirmLeave]);
 
   const handleCancelAgentExecution = useCallback(() => {
@@ -1209,6 +1234,26 @@ const LiveProjectWorkspace = () => {
       if (playbackAdapter.current === adapter) setBusy(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (
+      project?.state !== 'ready' ||
+      runtimeState?.activeSource?.kind !== 'candidate' ||
+      candidateState?.candidate !== null
+    ) {
+      return;
+    }
+    void loadPlaybackSource({
+      kind: 'current',
+      revision: project.currentRevision,
+    });
+  }, [
+    project?.state,
+    project?.currentRevision,
+    runtimeState?.activeSource?.kind,
+    candidateState,
+    loadPlaybackSource,
+  ]);
 
   const resolveCandidate = useCallback(
     async (resolution: 'accept' | 'reject') => {
@@ -1813,6 +1858,7 @@ const LiveProjectWorkspace = () => {
                     details={undefined}
                     previewingCandidate={previewingCandidate}
                     busy={busy || review.saving || !!agentState?.isExecuting}
+                    currentSwitchDisabled={busy || review.saving}
                     candidateAuditionAvailable={
                       candidateState.candidatePlaybackSnapshot !== null
                     }

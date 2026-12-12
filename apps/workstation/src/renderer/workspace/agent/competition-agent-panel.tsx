@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { CoreBootstrapState } from '../../b-contracts/index.js';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/PaperPlaneTilt';
 import logoImg from '../../logo.png';
@@ -19,6 +20,7 @@ export const CompetitionAgentPanel = ({
   onCancelTask,
   onRetryTask,
 }: CompetitionAgentPanelProps) => {
+  const composerId = useId();
   const running =
     state.task.status === 'active' && state.task.stage !== 'candidate_ready';
   const failed = state.task.status === 'failed';
@@ -68,9 +70,12 @@ export const CompetitionAgentPanel = ({
         )}
       </div>
 
-      <label className="agent-composer">
-        <span className="sr-only">Message Music Harness</span>
+      <div className="agent-composer">
+        <label htmlFor={composerId} className="sr-only">
+          Message Music Harness
+        </label>
         <textarea
+          id={composerId}
           rows={3}
           value={prompt}
           name="composer-message"
@@ -80,7 +85,11 @@ export const CompetitionAgentPanel = ({
             onPromptChange(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            if (
+              !event.nativeEvent.isComposing &&
+              event.key === 'Enter' &&
+              (event.metaKey || event.ctrlKey)
+            ) {
               event.preventDefault();
               onReviewPlan();
             }
@@ -95,7 +104,7 @@ export const CompetitionAgentPanel = ({
           <PaperPlaneTiltIcon size={16} weight="fill" />
         </button>
         <small>Ctrl/⌘ ↵ to prepare a safe variation</small>
-      </label>
+      </div>
     </aside>
   );
 };

@@ -5,6 +5,7 @@ interface CandidateStageProps {
   readonly details: CandidateReviewDetails | undefined;
   readonly previewingCandidate: boolean;
   readonly busy?: boolean;
+  readonly currentSwitchDisabled?: boolean;
   readonly soundChanges?: readonly string[];
   readonly candidateAuditionAvailable?: boolean;
   readonly candidateAcceptanceAvailable?: boolean;
@@ -19,6 +20,7 @@ export const CandidateStage = ({
   details,
   previewingCandidate,
   busy = false,
+  currentSwitchDisabled,
   soundChanges = [],
   candidateAuditionAvailable = true,
   candidateAcceptanceAvailable = true,
@@ -64,7 +66,7 @@ export const CandidateStage = ({
       <button
         type="button"
         aria-pressed={!previewingCandidate}
-        disabled={busy}
+        disabled={currentSwitchDisabled ?? busy}
         onClick={onReviewCurrent}
       >
         Current

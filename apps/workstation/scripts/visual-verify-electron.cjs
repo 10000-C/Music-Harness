@@ -332,6 +332,168 @@ async function runAudit() {
       JSON.stringify(candidateOverlap),
     );
 
+    // 6a. Switch Candidate -> Current in CandidateStage and verify real SpessaSynth + UI update
+    const auditionToggleResult = await win.webContents.executeJavaScript(`
+      (async () => {
+        const getButtons = () => {
+          const group = document.querySelector('[aria-label="Candidate audition"]');
+          if (!group) return {};
+          const buttons = [...group.querySelectorAll('button')];
+          return {
+            current: buttons.find((b) => b.textContent?.trim() === 'Current'),
+            candidate: buttons.find((b) => b.textContent?.trim() === 'Candidate'),
+          };
+        };
+        const statusText = () =>
+          document.querySelector('.project-header__actions span[data-tone]')?.textContent?.trim();
+
+        const b1 = getButtons();
+        if (!b1.candidate || !b1.current) return { ok: false, reason: 'missing audition buttons' };
+        b1.candidate.click();
+        const deadline1 = Date.now() + 5000;
+        while (Date.now() < deadline1 && statusText() !== 'Candidate · Preview') {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const afterCandidate = {
+          status: statusText(),
+          candidatePressed: getButtons().candidate?.getAttribute('aria-pressed'),
+          currentPressed: getButtons().current?.getAttribute('aria-pressed'),
+          currentDisabled: getButtons().current?.disabled,
+        };
+
+        getButtons().current?.click();
+        const deadline2 = Date.now() + 5000;
+        while (Date.now() < deadline2 && statusText() !== 'Current · Clean') {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const afterCurrent = {
+          status: statusText(),
+          candidatePressed: getButtons().candidate?.getAttribute('aria-pressed'),
+          currentPressed: getButtons().current?.getAttribute('aria-pressed'),
+        };
+
+        return {
+          ok:
+            afterCandidate.status === 'Candidate · Preview' &&
+            afterCandidate.candidatePressed === 'true' &&
+            afterCurrent.status === 'Current · Clean' &&
+            afterCurrent.currentPressed === 'true',
+          afterCandidate,
+          afterCurrent,
+        };
+      })()
+    `);
+    record(
+      'candidate-to-current-audition-switch',
+      auditionToggleResult.ok,
+      JSON.stringify(auditionToggleResult),
+    );
+
+    // 6b. Send an Agent message into an already-populated chat thread and verify
+    // it is neither swallowed nor pushed out of view when .agent-progress mounts.
+    const sentPromptText =
+      'Lift the guitar melody slightly in bars 3–4 with a warmer tone.';
+    await win.webContents.executeJavaScript(`
+      (async () => {
+        window.__visualAudit?.setCandidateReady(false);
+        const textarea = document.querySelector('.agent-composer textarea');
+        if (!textarea) return;
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )?.set;
+        setter?.call(textarea, ${JSON.stringify(sentPromptText)});
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const sendBtn = document.querySelector('button[aria-label="Send musical request"]');
+        if (sendBtn && !sendBtn.disabled) sendBtn.click();
+      })()
+    `);
+    await delay(220);
+    await capture(win, '08-agent-message-sent.png');
+
+    const agentSendCheck = await win.webContents.executeJavaScript(`
+      (() => {
+        const container = document.querySelector('.agent-chat__messages');
+        const userBubbles = [...document.querySelectorAll('.agent-chat__message--user')];
+        const lastUser = userBubbles.at(-1);
+        const progress = document.querySelector('.agent-progress');
+        const textarea = document.querySelector('.agent-composer textarea');
+        if (!container || !lastUser) {
+          return { ok: false, reason: 'missing messages container or user bubble' };
+        }
+        const cRect = container.getBoundingClientRect();
+        const uRect = lastUser.getBoundingClientRect();
+        const cx = uRect.left + uRect.width / 2;
+        const cy = uRect.top + uRect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        const visibleInContainer =
+          uRect.height > 20 &&
+          uRect.top >= cRect.top - 2 &&
+          uRect.bottom <= cRect.bottom + 2;
+        const unobstructed = hit !== null && (hit === lastUser || lastUser.contains(hit));
+        return {
+          ok:
+            lastUser.textContent?.trim() === ${JSON.stringify(sentPromptText)} &&
+            textarea?.value === '' &&
+            progress !== null &&
+            container.scrollHeight > container.clientHeight &&
+            container.scrollTop > 0 &&
+            visibleInContainer &&
+            unobstructed,
+          textMatch: lastUser.textContent?.trim() === ${JSON.stringify(sentPromptText)},
+          promptCleared: textarea?.value === '',
+          progressVisible: progress !== null,
+          visibleInContainer,
+          unobstructed,
+          containerRect: { top: Math.round(cRect.top), bottom: Math.round(cRect.bottom) },
+          bubbleRect: { top: Math.round(uRect.top), bottom: Math.round(uRect.bottom), height: Math.round(uRect.height) },
+          scrollTop: Math.round(container.scrollTop),
+          scrollHeight: Math.round(container.scrollHeight),
+        };
+      })()
+    `);
+    record(
+      'agent-message-send-visible-and-scrolled',
+      agentSendCheck.ok,
+      JSON.stringify(agentSendCheck),
+    );
+
+    // Complete the agent turn and verify both user + assistant messages remain visible
+    await win.webContents.executeJavaScript(`
+      (() => {
+        window.__visualAudit?.completeAgentTurn();
+      })()
+    `);
+    await delay(180);
+    const agentReplyCheck = await win.webContents.executeJavaScript(`
+      (() => {
+        const container = document.querySelector('.agent-chat__messages');
+        const bubbles = [...document.querySelectorAll('.agent-chat__message')];
+        const last = bubbles.at(-1);
+        const prev = bubbles.at(-2);
+        if (!container || !last || !prev) return { ok: false, reason: 'missing bubbles' };
+        const cRect = container.getBoundingClientRect();
+        const lRect = last.getBoundingClientRect();
+        return {
+          ok:
+            prev.classList.contains('agent-chat__message--user') &&
+            prev.textContent?.trim() === ${JSON.stringify(sentPromptText)} &&
+            last.classList.contains('agent-chat__message--assistant') &&
+            lRect.bottom <= cRect.bottom + 2 &&
+            lRect.top >= cRect.top - 2,
+          totalMessages: bubbles.length,
+          lastBottom: Math.round(lRect.bottom),
+          containerBottom: Math.round(cRect.bottom),
+        };
+      })()
+    `);
+    record(
+      'agent-reply-persists-and-autoscrolls',
+      agentReplyCheck.ok,
+      JSON.stringify(agentReplyCheck),
+    );
+
     // 7. Switch to Export View and capture 06
     await win.webContents.executeJavaScript(`
       (() => {
