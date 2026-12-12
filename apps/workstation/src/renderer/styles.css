@@ -2052,49 +2052,128 @@ select {
 
 .arrangement-map__clip {
   position: absolute;
-  top: 16%;
-  bottom: 16%;
+  top: 10%;
+  bottom: 10%;
   display: flex;
-  min-width: 4px;
-  align-items: center;
+  min-width: 6px;
+  flex-direction: column;
   overflow: hidden;
-  padding: 0 9px;
+  padding: 0;
   color: rgba(255, 255, 255, 0.9);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: -0.005em;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--track-color) 36%, #141821) 0%,
-    color-mix(in srgb, var(--track-color) 24%, #10131a) 100%
+    color-mix(in srgb, var(--track-color) 24%, #141821) 0%,
+    color-mix(in srgb, var(--track-color) 14%, #0f1219) 100%
   );
-  border: 1px solid color-mix(in srgb, var(--track-color) 52%, transparent);
+  border: 1px solid color-mix(in srgb, var(--track-color) 46%, transparent);
   border-left: 2.5px solid var(--track-color);
   border-radius: 6px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 2px 6px rgba(0, 0, 0, 0.26);
+    0 2px 6px rgba(0, 0, 0, 0.28);
   transition:
     filter 140ms ease,
     border-color 140ms ease;
 }
 
 .arrangement-map__clip:hover {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
+  border-color: color-mix(in srgb, var(--track-color) 66%, transparent);
 }
 
 .arrangement-map__clip[data-density='high'] {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--track-color) 48%, #141821) 0%,
-    color-mix(in srgb, var(--track-color) 34%, #10131a) 100%
+    color-mix(in srgb, var(--track-color) 32%, #141821) 0%,
+    color-mix(in srgb, var(--track-color) 18%, #0f1219) 100%
   );
 }
 
-.arrangement-map__clip span {
+.arrangement-map__clip-header {
+  display: flex;
+  flex: 0 0 auto;
+  height: 18px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 7px;
+  background: color-mix(in srgb, var(--track-color) 18%, rgba(8, 10, 14, 0.48));
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--track-color) 24%, transparent);
+}
+
+.arrangement-map__clip-label {
   overflow: hidden;
+  color: rgba(244, 246, 252, 0.86);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.arrangement-map__clip-count {
+  flex: 0 0 auto;
+  color: rgba(255, 255, 255, 0.45);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Musical MIDI Contour & Drum Transient Waveform Preview */
+.clip-music-preview {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.clip-music-preview--empty {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.clip-music-preview__baseline {
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: color-mix(in srgb, var(--track-color) 28%, transparent);
+}
+
+.clip-music-preview__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.clip-music-preview__envelope {
+  fill: color-mix(in srgb, var(--track-color) 26%, transparent);
+}
+
+.clip-music-preview__note {
+  fill: color-mix(in srgb, var(--track-color) 76%, #ffffff);
+}
+
+.clip-music-preview__hit {
+  stroke: color-mix(in srgb, var(--track-color) 78%, #ffffff);
+  stroke-linecap: round;
+}
+
+.clip-music-preview__hit--low {
+  stroke-width: 2.6px;
+}
+
+.clip-music-preview__hit--mid {
+  stroke-width: 2px;
+}
+
+.clip-music-preview__hit--high {
+  stroke-width: 1.35px;
+  stroke: color-mix(in srgb, var(--track-color) 55%, #ffffff);
 }
 
 .arrangement-map__clip[data-candidate='true'] {

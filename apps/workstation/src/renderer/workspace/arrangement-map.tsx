@@ -9,6 +9,7 @@ import {
   ticksPerBar,
   timelineBarCount,
 } from './timeline/timeline-labels.js';
+import { ClipMusicPreview } from './timeline/clip-music-preview.js';
 import { trackPresentation } from './timeline/track-palette.js';
 
 interface ArrangementMapProps {
@@ -424,7 +425,17 @@ export const ArrangementMap = ({
                       }
                       title={`${presentation.label}: ${clip.label}`}
                     >
-                      <span>{clip.label}</span>
+                      <span className="arrangement-map__clip-header">
+                        <span className="arrangement-map__clip-label">
+                          {clip.label}
+                        </span>
+                        {clip.noteMarkers.length > 0 && (
+                          <span className="arrangement-map__clip-count">
+                            {clip.noteMarkers.length}
+                          </span>
+                        )}
+                      </span>
+                      <ClipMusicPreview clip={clip} trackId={track.trackId} />
                     </span>
                   );
                 })}
