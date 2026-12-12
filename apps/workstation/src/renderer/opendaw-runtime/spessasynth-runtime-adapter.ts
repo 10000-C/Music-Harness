@@ -17,7 +17,7 @@ export interface SpessaSynthSnapshot {
 
 export interface SpessaSynthRuntimeAdapterOptions {
   readonly processorUrl: string;
-  readonly soundFontBuffer: ArrayBuffer;
+  readonly soundFontBuffer: ArrayBuffer | Promise<ArrayBuffer>;
   readonly audioContext?: AudioContext;
   readonly output?: AudioNode;
 }
@@ -237,14 +237,17 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
   async #initialize(): Promise<void> {
     let synth: WorkletSynthesizer | null = null;
     try {
-      await this.#context.audioWorklet.addModule(this.#options.processorUrl);
+      const [soundFont] = await Promise.all([
+        this.#options.soundFontBuffer,
+        this.#context.audioWorklet.addModule(this.#options.processorUrl),
+      ]);
       this.#assertLive();
       synth = new WorkletSynthesizer(this.#context, {
         eventsEnabled: true,
         oneOutput: false,
       });
       await synth.soundBankManager.addSoundBank(
-        copyBuffer(this.#options.soundFontBuffer),
+        copyBuffer(soundFont),
         'workstation',
       );
       await synth.isReady;
