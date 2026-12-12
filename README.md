@@ -2,7 +2,7 @@
 
 A **local-first, agent-first desktop music creation workstation**. You describe a musical idea in natural language; an agent, constrained by a local MCP tool surface, creates and edits a structured composition. The canonical [ABC](https://abcnotation.com/) file is the single source of truth, from which Standard MIDI, the openDAW runtime state, and audio export are all derived.
 
-> **Status:** early development (`0.0.0`). The P0 product scope and architecture decisions are frozen in [`docs/`](docs/). The desktop shell, music core, timeline UI, and SpessaSynth playback are wired together; the agent runtime (`apps/agent`) is still a stub.
+The desktop runs a pinned copy of Codex CLI for chat. See the [product direction](docs/product/music-workspace-direction.md) for the proposed cross-device workspace and audio tools.
 
 ## How it works
 
@@ -10,7 +10,7 @@ A **local-first, agent-first desktop music creation workstation**. You describe 
 - The renderer talks to a **core service** (a separate child process) over typed IPC — not directly to the filesystem or Git.
 - The core service owns the music domain: compositions are stored as a single canonical `composition.abc`, and edits are staged through a **Candidate → Task → Git worktree** transaction model before being accepted as the new `Current`.
 - Playback runs in the renderer via **openDAW / SpessaSynth**.
-- The **agent service** (planned) will drive edits through a local **MCP** tool surface; it is currently stubbed behind a fake-services flag.
+- The **agent service** runs `codex exec` with the local Music Core MCP server. Each chat binds to one Codex thread on its first turn.
 
 ## Repository layout
 
@@ -24,7 +24,7 @@ agent-music-workstation/
 │   │       ├── renderer/   # React UI (timeline, transport, agent panel, playback)
 │   │       ├── core/       # music domain: project, composition, candidate
 │   │       └── shared/     # typed bridges shared across process boundaries
-│   └── agent/              # agent runtime (Strands + MCP) — stub for now
+│   └── agent/              # agent runtime (isolated Codex CLI + MCP)
 └── packages/
     └── contracts/          # cross-boundary domain types & schemas
 ```
@@ -66,15 +66,23 @@ This starts electron-vite in dev mode: it builds the main/preload processes, ser
 
 There are three service-fleet modes, selected by environment variables (see [`service-entry-resolver.ts`](apps/workstation/src/main/service-entry-resolver.ts)):
 
-| Mode                              | Env vars                      | core (project) service            | agent service                  |
-| --------------------------------- | ----------------------------- | --------------------------------- | ------------------------------ |
-| UI-only (default `pnpm dev`)      | `AGENT_MUSIC_FAKE_SERVICES=1` | fake stub                         | fake stub                      |
-| Real core + fake agent            | `AGENT_MUSIC_FAKE_AGENT=1`    | real project service + MCP server | fake stub                      |
-| Full real stack (`pnpm dev:real`) | _(none)_                      | real project service + MCP server | real Agent process via Strands |
+| Mode                              | Env vars                      | core (project) service            | agent service            |
+| --------------------------------- | ----------------------------- | --------------------------------- | ------------------------ |
+| UI-only (default `pnpm dev`)      | `AGENT_MUSIC_FAKE_SERVICES=1` | fake stub                         | fake stub                |
+| Real core + fake agent            | `AGENT_MUSIC_FAKE_AGENT=1`    | real project service + MCP server | fake stub                |
+| Full real stack (`pnpm dev:real`) | _(none)_                      | real project service + MCP server | isolated Codex CLI + MCP |
 
 The default `dev` script uses `AGENT_MUSIC_FAKE_SERVICES=1`, so **both** services are stubs — the UI renders, but `project.create` and other core commands are silently dropped.
 
-To run the **full production stack** with real Core (MCP server) and real Agent:
+Open **Model provider** on the welcome screen or **Settings** in a project. Choose a provider and select **Save Changes**:
+
+- **Account** uses the app's own Codex login. Select **Sign in with ChatGPT** to open the browser. Alternatively run `pnpm --filter @agent-music/agent codex:login` from the repository root. The CLI uses `~/.agent-music/codex`, not your terminal's `~/.codex`.
+- **Custom API** uses a model, API base URL and key. Leave the key blank to reuse it at the same URL. Changing URLs requires a new key. Keys are stored in the local `settings.json`, not in the project. Existing API-only settings select this mode until you change it.
+- **Local Model** connects to an already running Ollama or LM Studio server on loopback. Enter an installed model name. The app neither downloads models nor forwards the saved API key to the local server.
+
+Both API modes need streaming `POST /v1/responses` with tool support. Switching preserves saved profiles and does not fall back to another provider on failure. The next message in an existing chat can send its history to the new provider. Start a new chat to keep that context separate. Older threads originally created with the built-in `openai` provider can only resume in Account mode.
+
+Start the **full production stack** with real Core and Codex:
 
 ```bash
 pnpm --filter @agent-music/workstation dev:real
