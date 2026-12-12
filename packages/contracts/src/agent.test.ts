@@ -186,6 +186,34 @@ describe('Agent command result contract', () => {
 });
 
 describe('Agent event contract', () => {
+  it('passes only MCP activity metadata over the process boundary', () => {
+    const activity = {
+      type: 'agent.toolStatus',
+      projectId,
+      sessionId,
+      executionId,
+      callId: 'turn:item_0',
+      toolName: 'getScopedComposition',
+    };
+    for (const status of ['running', 'succeeded', 'failed']) {
+      const event = { ...activity, status };
+      expectValidEvent(event);
+      expect(
+        isAgentProcessEvent({ type: 'agent.process.agentEvent', event }),
+      ).toBe(true);
+      expect(isAgentEvent({ ...event, arguments: { private: 'secret' } })).toBe(
+        false,
+      );
+      expect(isAgentEvent({ ...event, result: 'private' })).toBe(false);
+    }
+    expect(isAgentEvent({ ...activity, status: 'invalid' })).toBe(false);
+    expect(isAgentEvent({ ...activity, status: 'running', callId: '' })).toBe(
+      false,
+    );
+    expect(isAgentEvent({ ...activity, status: 'running', toolName: '' })).toBe(
+      false,
+    );
+  });
   it('accepts text delta and terminal events', () => {
     expectValidEvent({
       type: 'agent.textDelta',

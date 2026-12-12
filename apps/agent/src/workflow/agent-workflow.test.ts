@@ -1,3 +1,4 @@
+import { isTerminalAgentEvent } from '@agent-music/contracts';
 import type {
   AgentEvent,
   AgentExecutionId,
@@ -163,7 +164,7 @@ const makeHarness = (
   });
   const emit = (event: AgentEvent): void => {
     events.push(event);
-    if (event.type !== 'agent.textDelta') {
+    if (isTerminalAgentEvent(event)) {
       resolveTerminal?.();
     }
   };

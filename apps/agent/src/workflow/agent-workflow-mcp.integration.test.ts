@@ -177,6 +177,17 @@ describe('AgentWorkflow + real Codex CLI + MCP', { timeout: 60_000 }, () => {
       'getOperation',
       'finishTask',
     ]);
+    const activity = events.filter(
+      (event) => event.type === 'agent.toolStatus',
+    );
+    expect(activity.map((event) => [event.toolName, event.status])).toEqual(
+      toolCalls.flatMap((name) => [
+        [name, 'running'],
+        [name, 'succeeded'],
+      ]),
+    );
+    expect(new Set(activity.map((event) => event.callId)).size).toBe(3);
+    expect(activity[0]?.callId).toBe(activity[1]?.callId);
     expect(fake.requests).toHaveLength(4);
     expect(events).toContainEqual({
       type: 'agent.textDelta',

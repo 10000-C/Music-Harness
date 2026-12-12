@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { InMemoryDiagnostics, type DiagnosticRecord } from '@agent-music/agent';
+import { isTerminalAgentEvent } from '@agent-music/contracts';
 import type {
   AgentEvent,
   AgentExecutionId,
@@ -117,7 +118,7 @@ const runTurn = async (
       (item) =>
         item.kind === 'agent' &&
         item.value.executionId === executionId &&
-        item.value.type !== 'agent.textDelta',
+        isTerminalAgentEvent(item.value),
     );
     if (terminal?.kind === 'agent') {
       const state = await driver.agent({

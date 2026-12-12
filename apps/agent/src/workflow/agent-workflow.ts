@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import type {
+  AgentToolActivity,
   AgentEvent,
   AgentExecutionId,
   AgentSessionId,
@@ -23,6 +25,7 @@ export interface AgentRuntimeResult {
 }
 
 export type RuntimeEvent =
+  | (AgentToolActivity & { readonly type: 'toolStatus' })
   | { readonly type: 'reply'; readonly text: string }
   | { readonly type: 'tool'; readonly name: string; readonly value: unknown };
 
@@ -549,7 +552,7 @@ export class AgentWorkflow {
 
     const diagnosticContext: DiagnosticExecution = {
       executionId: execution.executionId,
-      invocationId: this.dependencies.createInvocationId?.() ?? 'invocation',
+      invocationId: this.dependencies.createInvocationId?.() ?? randomUUID(),
       repairMode,
     };
     this.diagnostics.record({
@@ -606,6 +609,18 @@ export class AgentWorkflow {
             : { kind: 'completed' };
         }
 
+        if (next.value.type === 'toolStatus') {
+          execution.emit({
+            type: 'agent.toolStatus',
+            projectId: execution.projectId,
+            sessionId: execution.sessionId,
+            executionId: execution.executionId,
+            callId: `${diagnosticContext.invocationId}:${next.value.callId}`,
+            toolName: next.value.toolName,
+            status: next.value.status,
+          });
+          continue;
+        }
         if (next.value.type === 'reply') {
           execution.emit({
             type: 'agent.textDelta',

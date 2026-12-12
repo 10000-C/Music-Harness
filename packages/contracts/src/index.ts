@@ -2,6 +2,7 @@ export {
   isAgentCommand,
   isAgentCommandResult,
   isAgentEvent,
+  isTerminalAgentEvent,
   isAgentProcessCommand,
   isAgentProcessEvent,
 } from './agent.js';
@@ -23,6 +24,7 @@ export type {
   AgentCommandResult,
   AgentConversationMessage,
   AgentEvent,
+  AgentToolActivity,
   AgentExecutionId,
   AgentProcessCommand,
   AgentProcessEvent,

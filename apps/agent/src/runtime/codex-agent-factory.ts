@@ -196,7 +196,13 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
             const tool = mcpItem.safeParse(event.item);
             if (!tool.success) continue;
             const { id, tool: name, status, result } = tool.data;
+            const activity = {
+              type: 'toolStatus',
+              callId: id,
+              toolName: name,
+            } as const;
             if (event.type === 'item.started') {
+              yield { ...activity, status: 'running' };
               if (context)
                 diagnostics.record({
                   type: 'tool.call.started',
@@ -217,6 +223,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                 status: success ? 'success' : 'error',
                 result,
               });
+            yield { ...activity, status: success ? 'succeeded' : 'failed' };
             if (success) yield { type: 'tool', name, value: toolValue(result) };
           }
         }

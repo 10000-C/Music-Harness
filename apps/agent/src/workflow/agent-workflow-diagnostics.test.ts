@@ -1,3 +1,4 @@
+import { isTerminalAgentEvent } from '@agent-music/contracts';
 import type {
   AgentEvent,
   AgentExecutionId,
@@ -66,7 +67,7 @@ const runToTerminal = async (
     { projectId, sessionId, text: 'make a groove' },
     (event) => {
       events.push(event);
-      if (event.type !== 'agent.textDelta') {
+      if (isTerminalAgentEvent(event)) {
         resolveTerminal?.();
       }
     },
