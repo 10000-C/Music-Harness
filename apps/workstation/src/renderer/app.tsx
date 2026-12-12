@@ -1777,9 +1777,14 @@ const LiveProjectWorkspace = () => {
                     onReject={() => void resolveCandidate('reject')}
                   />
                 ) : null}
-                <section className="utility-view" aria-label="Project controls">
-                  <h2>{projectName}</h2>
-                  <p>{message}</p>
+                <section
+                  className="utility-view utility-view--bar"
+                  aria-label="Project controls"
+                >
+                  <div className="utility-view__meta">
+                    <h2>{projectName}</h2>
+                    <p>{message}</p>
+                  </div>
                   <div className="project-header__actions">
                     <button
                       type="button"
@@ -1860,7 +1865,7 @@ const LiveProjectWorkspace = () => {
                   </>
                 ) : (
                   <section
-                    className="utility-view"
+                    className="utility-view utility-view--empty"
                     aria-label="Timeline empty state"
                   >
                     <p>

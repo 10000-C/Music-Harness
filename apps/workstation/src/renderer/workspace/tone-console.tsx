@@ -46,13 +46,15 @@ export const ToneConsole = ({
         <button
           type="button"
           className="tone-console-dock__pill"
+          style={{ '--track-color': track.color } as React.CSSProperties}
           onClick={() => {
             setCollapsed(false);
           }}
           title="Expand sound character inspector"
         >
+          <span className="tone-console-dock__dot" aria-hidden="true" />
           <span className="tone-console-dock__icon">
-            <SlidersHorizontalIcon weight="bold" />
+            <SlidersHorizontalIcon size={13} weight="bold" />
           </span>
           <span className="tone-console-dock__title">
             Sound character · <strong>{track.label}</strong>
@@ -64,11 +66,18 @@ export const ToneConsole = ({
   }
 
   return (
-    <section className="tone-console" aria-labelledby="tone-console-title">
+    <section
+      className="tone-console"
+      style={{ '--track-color': track.color } as React.CSSProperties}
+      aria-labelledby="tone-console-title"
+    >
       <header className="tone-console__header">
-        <span>
-          <h2 id="tone-console-title">Sound character · {track.label}</h2>
-          <p>General MIDI · default track preset</p>
+        <span className="tone-console__heading">
+          <span className="tone-console__swatch" aria-hidden="true" />
+          <div>
+            <h2 id="tone-console-title">Sound character · {track.label}</h2>
+            <p>General MIDI · default track preset</p>
+          </div>
         </span>
         <div
           className="tone-console__actions"
