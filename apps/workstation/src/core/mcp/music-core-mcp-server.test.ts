@@ -568,7 +568,7 @@ describe('MusicCoreMcpHttpServer', () => {
         { trackId, envelope: { ...envelope, path: 'unexpected' } },
       ],
       ['updateTrackSound', target],
-      ['updateTrackSound', { ...target, presetId: 'standard-kit' }],
+      ['updateTrackSound', { ...target, presetId: 'no-such-kit' }],
       ['updateTrackSound', { ...target, presetId: './file.sf3' }],
       ['updateTrackSound', { ...target, brightness: 128 }],
       ['updateTrackSound', { ...target, brightness: 70, volume: 12 }],
@@ -608,6 +608,7 @@ describe('MusicCoreMcpHttpServer', () => {
         { ...target, presetId: 'nylon-guitar', brightness: 0 },
       ],
       ['updateTrackSound', { ...target, brightness: 64 }],
+      ['updateTrackSound', { ...target, presetId: 'standard-kit' }],
       ['updateTrackMix', { ...target, volume: 80, pan: 127 }],
       ['updateTrackMix', { ...target, pan: 0 }],
     ] as const;

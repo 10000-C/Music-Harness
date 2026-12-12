@@ -5,15 +5,18 @@ export interface SoundPreset {
   readonly id: string;
   readonly label: string;
   readonly group: TrackId;
+  readonly instrument: string;
   readonly program: number;
   readonly drums: boolean;
 }
 
 function group(
   track: TrackId,
-  entries: readonly (readonly [string, string, number])[],
+  family: string,
+  entries: readonly (readonly [string, string, number, string?])[],
 ): SoundPreset[] {
-  return entries.map(([id, label, program]) => ({
+  return entries.map(([id, label, program, instrument = family]) => ({
+    instrument,
     id,
     label,
     program,
@@ -23,7 +26,7 @@ function group(
 }
 
 export const SOUND_PRESETS: readonly SoundPreset[] = [
-  ...group('track.drums', [
+  ...group('track.drums', 'Drums', [
     ['standard-kit', 'Standard Kit', 0],
     ['room-kit', 'Room Kit', 8],
     ['power-kit', 'Power Kit', 16],
@@ -31,54 +34,59 @@ export const SOUND_PRESETS: readonly SoundPreset[] = [
     ['brush-kit', 'Brush Kit', 40],
     ['orchestra-kit', 'Orchestra Kit', 48],
   ]),
-  ...group('track.bass', [
+  ...group('track.bass', 'Bass', [
     ['acoustic-bass', 'Acoustic Bass', 32],
     ['fingered-bass', 'Fingered Bass', 33],
     ['picked-bass', 'Picked Bass', 34],
     ['fretless-bass', 'Fretless Bass', 35],
-    ['contrabass', 'Contrabass', 43],
+    ['contrabass', 'Contrabass', 43, 'Contrabass'],
   ]),
-  ...group('track.guitar', [
+  ...group('track.guitar', 'Guitar', [
     ['nylon-guitar', 'Nylon Guitar', 24],
     ['steel-guitar', 'Steel Guitar', 25],
     ['jazz-guitar', 'Jazz Guitar', 26],
     ['clean-guitar', 'Clean Guitar', 27],
     ['muted-guitar', 'Palm Muted Guitar', 28],
   ]),
-  ...group('track.keys', [
+  ...group('track.keys', 'Piano', [
     ['grand-piano', 'Grand Piano', 0],
     ['bright-piano', 'Bright Grand Piano', 1],
     ['honky-tonk', 'Honky Tonk', 3],
     ['rhodes', 'Rhodes EP', 4],
-    ['harpsichord', 'Harpsichord', 6],
-    ['celesta', 'Celesta', 8],
-    ['vibraphone', 'Vibraphone', 11],
-    ['marimba', 'Marimba', 12],
+    ['harpsichord', 'Harpsichord', 6, 'Harpsichord'],
+    ['celesta', 'Celesta', 8, 'Celesta'],
+    ['vibraphone', 'Vibraphone', 11, 'Vibraphone'],
+    ['marimba', 'Marimba', 12, 'Marimba'],
   ]),
-  ...group('track.strings', [
-    ['violin', 'Violin', 40],
-    ['viola', 'Viola', 41],
-    ['cello', 'Cello', 42],
+  ...group('track.strings', 'Strings', [
+    ['violin', 'Violin', 40, 'Violin'],
+    ['viola', 'Viola', 41, 'Viola'],
+    ['cello', 'Cello', 42, 'Cello'],
     ['tremolo-strings', 'Tremolo Strings', 44],
     ['pizzicato', 'Pizzicato Strings', 45],
-    ['harp', 'Harp', 46],
+    ['harp', 'Harp', 46, 'Harp'],
     ['string-ensemble', 'String Ensemble', 48],
     ['slow-strings', 'Slow Strings', 49],
   ]),
-  ...group('track.winds', [
+  ...group('track.winds', 'Flute', [
     ['flute', 'Flute', 73],
     ['piccolo', 'Piccolo', 72],
-    ['clarinet', 'Clarinet', 71],
-    ['oboe', 'Oboe', 68],
-    ['bassoon', 'Bassoon', 70],
-    ['alto-sax', 'Alto Sax', 65],
-    ['tenor-sax', 'Tenor Sax', 66],
-    ['trumpet', 'Trumpet', 56],
-    ['trombone', 'Trombone', 57],
-    ['french-horn', 'French Horn', 60],
+    ['clarinet', 'Clarinet', 71, 'Clarinet'],
+    ['oboe', 'Oboe', 68, 'Oboe'],
+    ['bassoon', 'Bassoon', 70, 'Bassoon'],
+    ['alto-sax', 'Alto Sax', 65, 'Saxophone'],
+    ['tenor-sax', 'Tenor Sax', 66, 'Saxophone'],
+    ['trumpet', 'Trumpet', 56, 'Trumpet'],
+    ['trombone', 'Trombone', 57, 'Trombone'],
+    ['french-horn', 'French Horn', 60, 'French Horn'],
   ]),
 ];
 
+export const INSTRUMENT_NAMES = [
+  ...new Set(SOUND_PRESETS.map((p) => p.instrument)),
+];
+export const slotNumber = (trackId: TrackId) =>
+  String(TRACK_IDS.indexOf(trackId) + 1).padStart(2, '0');
 const presets = new Map(SOUND_PRESETS.map((preset) => [preset.id, preset]));
 export function getSoundPreset(id: string): SoundPreset {
   const preset = presets.get(id);
@@ -126,17 +134,13 @@ export function isTrackSoundPatch(
   trackId: TrackId,
   value: unknown,
 ): value is TrackSoundPatch {
-  if (!record(value)) return false;
+  if (!TRACK_IDS.includes(trackId) || !record(value)) return false;
   const fields = Object.entries(value);
   return (
     fields.length > 0 &&
     fields.every(([key, v]) => {
       if (key === 'effects') return isEffectChain(v);
-      if (key === 'presetId')
-        return (
-          typeof v === 'string' &&
-          presets.get(v)?.drums === (trackId === 'track.drums')
-        );
+      if (key === 'presetId') return typeof v === 'string' && presets.has(v);
       return (
         (key === 'volume' || key === 'pan' || key === 'brightness') &&
         isControl(v)

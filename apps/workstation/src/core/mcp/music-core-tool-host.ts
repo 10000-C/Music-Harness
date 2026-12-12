@@ -1,5 +1,6 @@
 import {
   SOUND_PRESETS,
+  getSoundPreset,
   EFFECTS,
   FACTORY_CHAINS,
   MAX_TRACK_EFFECTS,
@@ -116,7 +117,7 @@ export const soundToolSchemas = {
           : isTrackSoundPatch(trackId, { presetId }),
       {
         message:
-          'Provide a compatible presetId from listSoundOptions, brightness, or both',
+          'Provide a known presetId from listSoundOptions, brightness, or both',
       },
     ),
   updateTrackMix: soundTarget
@@ -231,16 +232,21 @@ export class MusicCoreToolHost {
       }
       case 'listSoundOptions': {
         const { trackId } = soundToolSchemas.listSoundOptions.parse(input);
-        const presets =
-          trackId === undefined
-            ? SOUND_PRESETS
-            : SOUND_PRESETS.filter(({ id }) =>
-                isTrackSoundPatch(trackId, { presetId: id }),
-              ).sort(
-                (a, b) =>
-                  Number(b.group === trackId) - Number(a.group === trackId),
-              );
-        return { presets };
+        const sound = await this.dependencies.agent.readArrangementSounds();
+        const tracks = TRACK_IDS.map((id, index) => {
+          const { presetId } = sound.tracks[id];
+          const { instrument, drums } = getSoundPreset(presetId);
+          return { slot: index + 1, trackId: id, instrument, presetId, drums };
+        });
+        const selected = trackId
+          ? getSoundPreset(sound.tracks[trackId].presetId).instrument
+          : undefined;
+        const presets = [...SOUND_PRESETS].sort(
+          (a, b) =>
+            Number(b.instrument === selected) -
+            Number(a.instrument === selected),
+        );
+        return { tracks, presets };
       }
       case 'listEffectOptions':
         soundToolSchemas.listEffectOptions.parse(input);

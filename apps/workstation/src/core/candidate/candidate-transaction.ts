@@ -60,6 +60,7 @@ interface StartTaskInput {
 }
 
 export interface CandidateAgentPort {
+  readArrangementSounds(): Promise<SoundConfig>;
   getTrackSound(input: TrackSoundRequest): Promise<TrackSound>;
   updateTrackSound(
     input: TrackSoundRequest & { readonly patch: TrackSoundPatch },
@@ -546,6 +547,18 @@ export class CandidateTransaction
         error instanceof Error ? error : new Error(String(error)),
       );
     }
+  }
+
+  // Planning may identify a slot before task authorization, but never reads an unreviewed worktree.
+  public async readArrangementSounds(): Promise<SoundConfig> {
+    const candidate = this.candidate;
+    const snapshot = candidate?.latestCheckpoint
+      ? await this.dependencies.repository.readCheckpoint(
+          candidate.workspace,
+          candidate.latestCheckpoint,
+        )
+      : await this.dependencies.project.readCleanCurrent();
+    return snapshot.soundConfig ?? DEFAULT_SOUND_CONFIG;
   }
 
   public async getTrackSound({

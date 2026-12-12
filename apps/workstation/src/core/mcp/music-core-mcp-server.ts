@@ -152,7 +152,7 @@ const registerTools = (
     server,
     host,
     'listSoundOptions',
-    'List studio presets. Pass a trackId for compatible presets only, recommended group first. Use presets[].id as presetId; drums and pitched instruments cannot be interchanged.',
+    'Get six numbered slots with their assigned instruments and all 42 presets. Track IDs are stable identifiers, not roles. Any slot accepts any preset, including kits. A trackId sorts its current instrument first. Use presets[].id as presetId.',
     soundToolSchemas.listSoundOptions,
   );
   registerJsonTool(
@@ -166,7 +166,7 @@ const registerTools = (
     server,
     host,
     'updateTrackSound',
-    'Set a compatible presetId from listSoundOptions, absolute brightness (integer 0–127, neutral 64), or both. Requires wholeProject authorization for this track. Preserves notes and omitted settings.',
+    'Set a presetId from listSoundOptions, absolute brightness (integer 0–127, neutral 64), or both. Requires wholeProject authorization for this track. Preserves notes and omitted settings.',
     soundToolSchemas.updateTrackSound,
   );
   registerJsonTool(

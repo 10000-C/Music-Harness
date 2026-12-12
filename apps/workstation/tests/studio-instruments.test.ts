@@ -1,3 +1,4 @@
+import { parseMidi } from 'midi-file';
 import { readFile } from 'node:fs/promises';
 import { createInitialComposition } from '../src/core/project/initial-composition.js';
 import { renderStudioWav } from '../src/renderer/export/render-studio-wav.js';
@@ -89,6 +90,69 @@ ${TRACK_IDS.map((id) => `V:${id}`).join('\n')}
     synth.destroySynthProcessor();
   }
 });
+
+it.each([false, true])(
+  'renders six independent copies, including the former drum and guitar slots (kits: %s)',
+  async (kits) => {
+    const source = canonicalizeExternalAbc(
+      createInitialComposition().replaceAll('z4', kits ? 'D,,4' : 'E4'),
+    );
+    const presetId = kits ? 'room-kit' : 'nylon-guitar';
+    let sound = DEFAULT_SOUND_CONFIG;
+    for (const id of TRACK_IDS)
+      sound = patchTrackSound(sound, id, { presetId });
+    const { playback, canonicalAbc } = compileComposition(source, sound);
+    expect(canonicalAbc).toBe(source);
+    const tracks = playback.midiDocument.tracks;
+    expect(tracks.map((t) => t.channel)).toEqual([kits ? 9 : 5, 0, 1, 2, 3, 4]);
+    const bytes = playback.midiDocument.fileBytes;
+    const midi = parseMidi(bytes);
+    for (const [i, events] of midi.tracks.slice(1).entries()) {
+      expect(events.find((e) => e.type === 'programChange')).toMatchObject({
+        channel: tracks[i]?.channel,
+        programNumber: kits ? 8 : 24,
+      });
+      expect(events.find((e) => e.type === 'noteOn')).toMatchObject({
+        channel: tracks[i]?.channel,
+        noteNumber: kits ? 38 : 64,
+      });
+    }
+    await BasicSoundBank.isSF3DecoderReady;
+    const sf = await readFile(
+      new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+    );
+    const synth = new SpessaSynthProcessor(44100);
+    try {
+      synth.soundBankManager.addSoundBank(
+        SoundBankLoader.fromArrayBuffer(Uint8Array.from(sf).buffer),
+        'studio',
+      );
+      const seq = new SpessaSynthSequencer(synth);
+      seq.loadNewSongList([
+        BasicMIDI.fromArrayBuffer(Uint8Array.from(bytes).buffer),
+      ]);
+      seq.play();
+      const pcm = Array.from({ length: 16 }, () => [
+        new Float32Array(128),
+        new Float32Array(128),
+      ]);
+      for (let i = 0; i < 64; i++) {
+        seq.processTick();
+        synth.processSplit(pcm, new Float32Array(128), new Float32Array(128));
+      }
+      for (const { channel } of tracks) {
+        const preset = synth.midiChannels[channel]?.preset;
+        expect(preset?.isGMGSDrum, `channel ${String(channel)}`).toBe(kits);
+        expect(preset?.program).toBe(kits ? 8 : 24);
+        expect(
+          pcm[channel]?.[0]?.some((value) => Math.abs(value) > 0.0001),
+        ).toBe(true);
+      }
+    } finally {
+      synth.destroySynthProcessor();
+    }
+  },
+);
 
 it('keeps silent bars and leading rests in the stereo WAV and lets notes ring out', async () => {
   const bank = await readFile(

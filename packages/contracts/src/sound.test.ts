@@ -24,13 +24,9 @@ describe('studio sounds', () => {
         (id) => getSoundPreset(defaults.tracks[id].presetId).program,
       ),
     ).toEqual([0, 33, 27, 0, 48, 73]);
-    expect(isTrackSoundPatch('track.keys', { presetId: 'cello' })).toBe(true);
-    expect(isTrackSoundPatch('track.drums', { presetId: 'grand-piano' })).toBe(
-      false,
-    );
-    expect(isTrackSoundPatch('track.guitar', { presetId: 'jazz-kit' })).toBe(
-      false,
-    );
+    for (const id of TRACK_IDS)
+      for (const preset of SOUND_PRESETS)
+        expect(isTrackSoundPatch(id, { presetId: preset.id })).toBe(true);
   });
   it('rejects invalid controls, unknown presets and partial/corrupt project data', () => {
     for (const patch of [

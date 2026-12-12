@@ -231,7 +231,7 @@ describe('CandidateTransaction lifecycle', () => {
       transaction.updateTrackSound({
         envelope,
         trackId: 'track.guitar',
-        patch: { presetId: 'standard-kit' },
+        patch: { presetId: 'missing-kit' },
       }),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(repository.writeSoundConfig).not.toHaveBeenCalled();

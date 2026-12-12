@@ -4,6 +4,7 @@ import {
   PROJECT_PPQ,
   DEFAULT_SOUND_CONFIG,
   getSoundPreset,
+  slotNumber,
   type SoundConfig,
   type TrackSound,
   TRACK_IDS,
@@ -17,7 +18,7 @@ import {
 import type { CanonicalAbcCompilation } from './composition-types.js';
 import { createMidiTempoFromBpm } from './midi-tempo.js';
 
-import { trackInstruments } from '../../shared/track-instruments.js';
+import { channelForTrack } from '../../shared/track-instruments.js';
 
 type WithoutDelta<T> = T extends unknown ? Omit<T, 'deltaTime'> : never;
 type MidiEventInput = WithoutDelta<MidiEvent>;
@@ -154,6 +155,7 @@ const createMetaTrack = (compilation: CanonicalAbcCompilation): MidiEvent[] => {
 const createSemanticTrack = (
   compilation: CanonicalAbcCompilation,
   trackIndex: number,
+  soundConfig: SoundConfig,
 ): StandardMidiTrack => {
   const domainTrack = compilation.tracks[trackIndex];
   const trackId = TRACK_IDS[trackIndex];
@@ -178,7 +180,7 @@ const createSemanticTrack = (
 
   return {
     trackId,
-    channel: trackInstruments[trackId].channel,
+    channel: channelForTrack(trackId, soundConfig),
     notes,
   };
 };
@@ -192,7 +194,11 @@ const createMidiTrackEvents = (
     {
       tick: 0,
       order: 0,
-      event: { meta: true, type: 'trackName', text: track.trackId },
+      event: {
+        meta: true,
+        type: 'trackName',
+        text: `${slotNumber(track.trackId)} ${getSoundPreset(sound.presetId).label}`,
+      },
     },
     {
       tick: 0,
@@ -224,6 +230,19 @@ const createMidiTrackEvents = (
       },
     },
   ];
+  // Additional drum parts use Roland GS rhythm mode. Parts 1–6 map to MIDI channels 1–6.
+  if (getSoundPreset(sound.presetId).drums && track.channel !== 9) {
+    const part = 0x11 + track.channel;
+    const checksum = (128 - ((0x40 + part + 0x15 + 1) % 128)) % 128;
+    events.push({
+      tick: 0,
+      order: -1,
+      event: {
+        type: 'sysEx',
+        data: [0x41, 0x10, 0x42, 0x12, 0x40, part, 0x15, 1, checksum, 0xf7],
+      },
+    });
+  }
   for (const [controllerType, value] of [
     [7, sound.volume],
     [74, sound.brightness],
@@ -273,7 +292,7 @@ export const createStandardMidiDocument = (
   soundConfig: SoundConfig = DEFAULT_SOUND_CONFIG,
 ): StandardMidiDocument => {
   const tracks = TRACK_IDS.map((_trackId, index) =>
-    createSemanticTrack(compilation, index),
+    createSemanticTrack(compilation, index, soundConfig),
   );
   const midi: MidiData = {
     header: {

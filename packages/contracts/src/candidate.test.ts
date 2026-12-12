@@ -75,7 +75,7 @@ describe('Agent loss reconciliation command', () => {
   });
 });
 
-it('validates sound edit baselines and rejects out-of-range, duplicate or incompatible changes', () => {
+it('validates sound edit baselines and rejects out-of-range, duplicate or unknown tracks', () => {
   const guitar = {
     trackId: 'track.guitar',
     patch: { presetId: 'nylon-guitar', volume: 80 },
@@ -92,7 +92,7 @@ it('validates sound edit baselines and rejects out-of-range, duplicate or incomp
     { expected: { revision: '' } },
     { edits: [] },
     { edits: [guitar, guitar] },
-    { edits: [{ ...guitar, trackId: 'track.drums' }] },
+    { edits: [{ ...guitar, trackId: 'track.unknown' }] },
     { edits: [{ ...guitar, patch: { volume: 128 } }] },
     { edits: [{ ...guitar, patch: { file: 'untrusted.sf2' } }] },
   ])

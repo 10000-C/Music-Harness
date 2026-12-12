@@ -3,7 +3,7 @@ import {
   type SoundConfig,
   type EffectChain,
 } from '@agent-music/contracts';
-import { trackInstruments } from '../../shared/track-instruments.js';
+import { channelForTrack } from '../../shared/track-instruments.js';
 import {
   BasicSoundBank,
   SoundBankLoader,
@@ -58,7 +58,7 @@ export async function renderStudioMix(
     const tracks = TRACK_IDS.flatMap((id) => {
       const effects = config?.tracks[id].effects;
       return effects?.some((effect) => !effect.bypass)
-        ? [{ effects, channel: trackInstruments[id].channel }]
+        ? [{ effects, channel: channelForTrack(id, config) }]
         : [];
     });
     // Only tracks with active inserts need their own stereo buffers. All others sum into the shared return.

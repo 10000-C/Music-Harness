@@ -113,6 +113,7 @@ const makeHarness = () => {
   const scopeExtensionRequest = vi.fn().mockResolvedValue('approved');
 
   const agent: CandidateAgentPort = {
+    readArrangementSounds: () => Promise.resolve(sound),
     getTaskContext,
     getScopedComposition,
     getTrackSound,
@@ -168,25 +169,31 @@ const makeHarness = () => {
 };
 
 describe('MusicCoreToolHost operations', () => {
-  it('lists all presets or just compatible presets, recommended group first', async () => {
+  it('lists all presets and prioritizes the actual instrument assigned to a slot', async () => {
     const { host } = makeHarness();
     expect(host.listTools()).toEqual(P0_MCP_TOOL_NAMES);
-    await expect(host.call('listSoundOptions', {})).resolves.toEqual({
+    await expect(host.call('listSoundOptions', {})).resolves.toMatchObject({
       presets: SOUND_PRESETS,
     });
-    await expect(
-      host.call('listSoundOptions', { trackId: 'track.drums' }),
-    ).resolves.toEqual({
-      presets: SOUND_PRESETS.filter((preset) => preset.drums),
+    await host.call('updateTrackSound', {
+      envelope,
+      trackId: 'track.drums',
+      presetId: 'nylon-guitar',
     });
-    await expect(
-      host.call('listSoundOptions', { trackId: 'track.guitar' }),
-    ).resolves.toEqual({
+    const catalog = await host.call('listSoundOptions', {
+      trackId: 'track.drums',
+    });
+    expect(catalog).toHaveProperty('tracks.0', {
+      slot: 1,
+      trackId: 'track.drums',
+      presetId: 'nylon-guitar',
+      instrument: 'Guitar',
+      drums: false,
+    });
+    expect(catalog).toMatchObject({
       presets: [
-        ...SOUND_PRESETS.filter(({ group }) => group === 'track.guitar'),
-        ...SOUND_PRESETS.filter(
-          ({ group, drums }) => group !== 'track.guitar' && !drums,
-        ),
+        ...SOUND_PRESETS.filter((p) => p.instrument === 'Guitar'),
+        ...SOUND_PRESETS.filter((p) => p.instrument !== 'Guitar'),
       ],
     });
   });
