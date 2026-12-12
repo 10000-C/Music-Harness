@@ -7102,173 +7102,264 @@ select {
 }
 
 .settings-dialog {
-  width: min(480px, 100%);
-  padding: 32px;
-  background: rgba(22, 20, 28, 0.45);
-  backdrop-filter: blur(48px) saturate(160%);
-  -webkit-backdrop-filter: blur(48px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 24px;
+  --settings-gap: clamp(16px, 4vw, 28px);
+  width: min(540px, 100vw - 32px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  color: var(--text);
+  background: linear-gradient(160deg, #24212f, #17161e 55%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
   box-shadow:
     0 32px 96px rgba(0, 0, 0, 0.6),
     inset 0 1px 1px rgba(255, 255, 255, 0.08);
-  animation: settings-slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  -webkit-app-region: no-drag;
+}
+
+.settings-dialog::backdrop {
+  background: rgba(8, 6, 12, 0.72);
+  backdrop-filter: blur(16px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-dialog[open] {
+    animation: settings-slide-up 200ms ease-out;
+  }
 }
 
 @keyframes settings-slide-up {
   from {
     opacity: 0;
-    transform: translateY(24px) scale(0.96);
+    transform: translateY(10px) scale(0.985);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.settings-dialog__header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 8px;
-}
-
-.settings-dialog__eyebrow {
-  display: block;
-  color: #a78bfa;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  margin-bottom: 4px;
-}
-
-.settings-dialog__header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: #fff;
-  letter-spacing: -0.01em;
-}
-
-.settings-dialog__status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 6px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-radius: 99px;
-}
-
-.settings-dialog__status.is-ready {
-  color: #38d39f;
-  background: rgba(56, 211, 159, 0.1);
-  border: 1px solid rgba(56, 211, 159, 0.25);
-  box-shadow: 0 0 12px rgba(56, 211, 159, 0.15);
-}
-
-.settings-dialog__status.is-ready .status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #38d39f;
-  box-shadow: 0 0 8px #38d39f;
-}
-
-.settings-dialog__status.is-warning {
-  color: #ffb86c;
-  background: rgba(255, 184, 108, 0.1);
-  border: 1px solid rgba(255, 184, 108, 0.25);
-  box-shadow: 0 0 12px rgba(255, 184, 108, 0.15);
-}
-
-.settings-dialog__status.is-warning .status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ffb86c;
-  box-shadow: 0 0 8px #ffb86c;
-}
-
-.settings-dialog__description {
-  margin: 0 0 28px 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: rgba(235, 230, 245, 0.65);
-}
-
-.settings-dialog__description code {
-  padding: 3px 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
-  color: #cfc4de;
 }
 
 .settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding-bottom: 32px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 24px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 64px);
 }
 
-.settings-form__field {
+.settings-dialog__header,
+.settings-dialog__actions,
+.settings-account__header,
+.settings-account__actions {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-dialog__header {
+  justify-content: space-between;
+  padding: 22px var(--settings-gap) 16px;
+}
+
+.settings-dialog__eyebrow {
+  color: #bba1ff;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.settings-dialog__header h2 {
+  margin: 2px 0 0;
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.settings-form__body {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 4px var(--settings-gap) 20px;
+  border: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin !important;
+  scrollbar-color: #5d566d transparent;
+}
+
+.settings-choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   gap: 8px;
 }
 
-.settings-form__field label {
-  font-size: 11px;
+.settings-choices label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 76px;
+  color: #c2bfce;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.settings-choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.settings-choices label:hover,
+.settings-dialog button:not(.primary-action):enabled:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-choices label:has(:checked) {
+  color: #eee7ff;
+  background: rgba(167, 131, 255, 0.14);
+  border-color: rgba(185, 157, 255, 0.65);
+}
+
+.settings-choices label:has(:checked) svg {
+  color: #c3aaff;
+}
+
+.settings-choices label:has(:focus-visible),
+.settings-dialog button:focus-visible {
+  outline: 2px solid #bda7ff;
+  outline-offset: 2px;
+}
+
+.settings-choices--engine label {
+  min-height: 36px;
+  border-radius: 9px;
+}
+
+.settings-fields,
+.settings-account {
+  display: grid;
+  gap: 15px;
+  margin-top: 20px;
+  font-size: 13px;
+}
+
+.settings-account {
+  padding: 16px 18px;
+  gap: 10px;
+  color: #bdb9cb;
+  background: rgba(0, 0, 0, 0.16);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+
+.settings-account__header strong {
+  margin-right: auto;
+  color: var(--text);
+  font-size: 15px;
   font-weight: 600;
-  color: rgba(235, 230, 245, 0.7);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
-.settings-form__field select,
-.settings-form__field input[type='text'],
-.settings-form__field input[type='password'] {
-  height: 42px;
+.settings-account__header span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.settings-account__header span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.settings-account [data-status='signed-in'] {
+  color: var(--safe);
+}
+
+.settings-account__actions {
+  margin-top: 6px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.settings-account__actions button,
+.settings-dialog__actions button,
+.settings-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  width: auto;
   padding: 0 14px;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(0, 0, 0, 0.4);
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 14px;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cdc9dc;
+  font-size: 13px;
+  font-weight: 500;
 }
 
-.settings-form__field select:focus,
+.settings-account__actions button {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.settings-icon {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.settings-form__field {
+  display: grid;
+  gap: 6px;
+}
+
+.settings-form__field label {
+  font-weight: 500;
+  color: #e4e1ee;
+}
+
+.settings-form__field input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+}
+
 .settings-form__field input:focus {
   outline: none;
-  background: rgba(0, 0, 0, 0.4);
-  border-color: rgba(167, 139, 250, 0.6);
-  box-shadow:
-    inset 0 2px 4px rgba(0, 0, 0, 0.3),
-    0 0 0 3px rgba(167, 139, 250, 0.2);
+  border-color: rgba(167, 139, 250, 0.7);
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18);
 }
 
-.settings-form__field small {
+.settings-form__field input::placeholder {
+  color: #928da3;
+}
+
+.settings-form__field small,
+.settings-dialog__privacy {
+  color: #b2adbf;
   font-size: 12px;
-  color: rgba(235, 230, 245, 0.45);
-  margin-top: 4px;
-}
-
-.settings-form__error {
-  color: #ffb86c !important;
-  font-weight: 500;
 }
 
 .settings-form__input-with-icon {
@@ -7278,60 +7369,48 @@ select {
 }
 
 .settings-form__input-with-icon input {
-  width: 100%;
-  padding-right: 44px;
+  padding-right: 42px;
 }
 
-.settings-form__input-with-icon .icon-action {
+.settings-form__input-with-icon .settings-icon {
   position: absolute;
-  right: 6px;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  color: rgba(235, 230, 245, 0.5);
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
+  right: 5px;
 }
 
-.settings-form__input-with-icon .icon-action:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+.settings-dialog__privacy {
+  display: flex;
+  gap: 9px;
+  margin-top: 20px;
+}
+
+.settings-dialog__privacy svg {
+  flex-shrink: 0;
+  color: #bba1ff;
+}
+
+.settings-dialog__footer {
+  padding: 16px var(--settings-gap) 20px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-form__error,
+.settings-account [data-status='error'],
+.settings-account__actions .settings-account__danger {
+  color: #ffad9e;
+}
+
+.settings-dialog__footer .settings-form__error {
+  overflow-wrap: anywhere;
+  max-height: 15vh;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  font-size: 13px;
 }
 
 .settings-dialog__actions {
-  display: flex;
   justify-content: flex-end;
-  align-items: center;
-  gap: 12px;
-}
-
-.settings-dialog__actions button {
-  height: 42px;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.settings-dialog__actions .ghost-action {
-  background: transparent;
-  border: none;
-  color: rgba(235, 230, 245, 0.6);
-  padding: 0 16px;
-}
-
-.settings-dialog__actions .ghost-action:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.06);
 }
 
 .settings-dialog__actions .primary-action {
-  padding: 0 24px;
+  min-width: 132px;
 }

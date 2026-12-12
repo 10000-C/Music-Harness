@@ -60,10 +60,11 @@ import { GenerationPlanStage } from './workspace/generation-plan-stage.js';
 import { ProjectSwitchConfirmation } from './workspace/project-switch-confirmation.js';
 import { ConfirmationDialog } from './workspace/confirmation-dialog.js';
 import { competitionCandidateDetails } from './workspace/competition-demo-view-model.js';
-import {
-  SettingsModal,
-  type AgentSettings,
-} from './workspace/settings-modal.js';
+import { SettingsModal } from './workspace/settings-modal.js';
+import type {
+  CodexAccountResult,
+  ProviderSettings,
+} from '../shared/settings-bridge.js';
 import { ExportCurrentView } from './workspace/export-current.js';
 import {
   exportCurrentSuggestedName,
@@ -899,9 +900,12 @@ const LiveProjectWorkspace = () => {
   } | null>(null);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [agentSettings, setAgentSettings] = useState<AgentSettings | undefined>(
-    undefined,
-  );
+  const [agentSettings, setAgentSettings] = useState<ProviderSettings | null>();
+  const [account, setAccount] = useState<CodexAccountResult>();
+  const providerLabel = providerStatus(agentSettings, account);
+  const openSettings = () => {
+    if (agentSettings !== undefined) setIsSettingsOpen(true);
+  };
   const [serviceSnapshot, setServiceSnapshot] =
     useState<ServiceFleetSnapshot | null>(null);
 
@@ -952,13 +956,26 @@ const LiveProjectWorkspace = () => {
   }, []);
 
   useEffect(() => {
-    void window.agentMusic?.readSettings().then((settings) => {
-      if (settings !== null) {
-        setAgentSettings(settings);
-      }
-    });
+    let active = true;
+    const bridge = window.agentMusic;
+    if (bridge) {
+      void bridge
+        .readSettings()
+        .then(async (settings) => {
+          if (!active) return;
+          setAgentSettings(settings);
+          if (settings?.provider === 'codex') {
+            const result = await bridge.codexAccount('status');
+            setAccount((previous) => previous ?? result);
+          }
+        })
+        .catch(() => {
+          if (active) setAgentSettings(null);
+        });
+    } else setAgentSettings({ provider: 'codex' });
     mounted.current = true;
     return () => {
+      active = false;
       mounted.current = false;
     };
   }, []);
@@ -1453,31 +1470,19 @@ const LiveProjectWorkspace = () => {
       )}
       {isSettingsOpen && (
         <SettingsModal
-          initialSettings={agentSettings}
-          onSave={(settings) => {
-            void (async () => {
-              setBusy(true);
-              try {
-                if (window.agentMusic) {
-                  const result =
-                    await window.agentMusic.writeSettings(settings);
-                  if (result.ok) {
-                    setAgentSettings(settings);
-                    setIsSettingsOpen(false);
-                  } else {
-                    setMessage(
-                      `Failed to save settings: ${result.userMessage ?? 'Unknown error'}`,
-                    );
-                  }
-                } else {
-                  // Fallback for browser mock
-                  setAgentSettings(settings);
-                  setIsSettingsOpen(false);
-                }
-              } finally {
-                setBusy(false);
-              }
-            })();
+          initialSettings={agentSettings ?? undefined}
+          onAccountStatus={setAccount}
+          onSave={async (settings) => {
+            const bridge = window.agentMusic;
+            if (!bridge)
+              throw new Error('Model providers require the desktop app.');
+            const result = await bridge.writeSettings(settings);
+            if (!result.ok)
+              throw new Error(result.userMessage ?? 'Could not save settings.');
+            const saved = await bridge.readSettings();
+            if (!saved) throw new Error('Could not reload provider settings.');
+            setAgentSettings(saved);
+            setIsSettingsOpen(false);
           }}
           onClose={() => {
             setIsSettingsOpen(false);
@@ -1494,15 +1499,16 @@ const LiveProjectWorkspace = () => {
         projectOpen={project !== null}
         busy={busy}
         isSettingsConfigured={
-          agentSettings !== undefined && agentSettings.apiKey.trim() !== ''
+          !!agentSettings &&
+          (agentSettings.provider !== 'codex' ||
+            account?.status === 'signed-in')
         }
+        settingsLabel={providerLabel}
         onViewChange={setActiveView}
         onSwitchProject={() => {
           void selectAndDispatch('open');
         }}
-        onOpenSettings={() => {
-          setIsSettingsOpen(true);
-        }}
+        onOpenSettings={openSettings}
         availableViews={project === null ? ['studio'] : ['studio', 'export']}
       />
       <main className="workspace-main" id="workspace-main">
@@ -1632,6 +1638,14 @@ const LiveProjectWorkspace = () => {
                     Open Project
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className="ghost-action project-provider"
+                  disabled={agentSettings === undefined}
+                  onClick={openSettings}
+                >
+                  Model provider · {providerLabel}
+                </button>
                 <p className="project-empty-state__note">
                   Your Current stays local, isolated, and recoverable.
                 </p>
@@ -1888,3 +1902,23 @@ const LiveProjectWorkspace = () => {
 };
 export const App = () =>
   explicitFixtureMode ? <DemoApp /> : <LiveProjectWorkspace />;
+
+function providerStatus(
+  settings: ProviderSettings | null | undefined,
+  account: CodexAccountResult | undefined,
+): string {
+  if (settings === undefined) return 'Loading…';
+  if (settings === null) return 'Check settings';
+  if (settings.provider === 'custom') return 'Custom API';
+  if (settings.provider === 'local')
+    return settings.local?.engine === 'lmstudio' ? 'LM Studio' : 'Ollama';
+  if (!account) return 'Checking Codex…';
+  switch (account.status) {
+    case 'signed-in':
+      return 'Codex Account';
+    case 'signed-out':
+      return 'Sign in to Codex';
+    case 'error':
+      return 'Check Codex login';
+  }
+}

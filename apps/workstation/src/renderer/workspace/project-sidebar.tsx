@@ -16,6 +16,7 @@ interface ProjectSidebarProps {
   readonly projectOpen?: boolean;
   readonly busy?: boolean;
   readonly isSettingsConfigured?: boolean;
+  readonly settingsLabel?: string;
   readonly onViewChange: (view: WorkspaceView) => void;
   readonly onSwitchProject?: () => void;
   readonly onOpenSettings?: () => void;
@@ -37,6 +38,7 @@ export const ProjectSidebar = ({
   projectOpen = true,
   busy = false,
   isSettingsConfigured = false,
+  settingsLabel = isSettingsConfigured ? 'Agent configured' : 'Select provider',
   onViewChange,
   onSwitchProject,
   onOpenSettings,
@@ -112,9 +114,7 @@ export const ProjectSidebar = ({
       </span>
       <span className="workspace-settings-trigger__info">
         <strong>Settings</strong>
-        <small>
-          {isSettingsConfigured ? 'Agent configured' : 'API Key required'}
-        </small>
+        <small>{settingsLabel}</small>
       </span>
       <div
         className={`workspace-settings-trigger__status ${
@@ -122,7 +122,7 @@ export const ProjectSidebar = ({
             ? 'workspace-settings-trigger__status--ready'
             : 'workspace-settings-trigger__status--missing'
         }`}
-        title={isSettingsConfigured ? 'Agent is ready' : 'API Key is missing'}
+        title={settingsLabel}
       />
     </button>
   </aside>

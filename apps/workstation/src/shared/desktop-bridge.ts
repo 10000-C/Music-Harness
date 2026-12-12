@@ -1,5 +1,6 @@
 import type {
   AgentSettings,
+  ProviderSettings,
   CodexAccountAction,
   CodexAccountResult,
 } from './settings-bridge.js';
@@ -70,7 +71,7 @@ export interface DesktopBridge extends LiveOperationBridge {
     command: ExportFileWriteCommand,
   ): Promise<ExportFileWriteResult>;
   codexAccount(action: CodexAccountAction): Promise<CodexAccountResult>;
-  readSettings(): Promise<AgentSettings | null>;
+  readSettings(): Promise<ProviderSettings | null>;
   writeSettings(settings: AgentSettings): Promise<CommandResult>;
 }
 declare global {

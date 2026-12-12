@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
   isAgentSettings,
+  isProviderSettings,
   isCodexAccountAction,
   isCodexAccountResult,
 } from '../shared/settings-bridge.js';
@@ -319,7 +320,7 @@ const bridge = {
   },
   async readSettings() {
     const value = await invoke(shellIpcChannels.settingsRead);
-    return isAgentSettings(value) ? value : null;
+    return isProviderSettings(value) ? value : null;
   },
   async writeSettings(settings: unknown) {
     if (!isAgentSettings(settings))

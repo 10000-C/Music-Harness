@@ -1,158 +1,131 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { promises as fs } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentSettingsStore } from '@agent-music/agent';
 import {
   readAgentSettings,
   writeAgentSettings,
 } from '../src/main/settings-manager.js';
-import type { AgentSettings } from '../src/shared/settings-bridge.js';
 
-vi.mock('node:fs', () => ({
-  promises: {
-    readFile: vi.fn(),
-    writeFile: vi.fn(),
-    mkdir: vi.fn(),
-    rename: vi.fn(),
-  },
-}));
+const custom = {
+  provider: 'custom',
+  baseUrl: 'https://example.com/v1',
+  model: 'model-a',
+  apiKey: 'example-secret',
+};
+const local = {
+  provider: 'local',
+  engine: 'ollama',
+  baseUrl: 'http://127.0.0.1:11434/v1',
+  model: 'local-a',
+};
 
-describe('settings-manager', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe('model provider settings', () => {
+  let root: string;
+  let path: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'provider-test-'));
+    path = join(root, 'settings.json');
+    vi.stubEnv('AGENT_MUSIC_HOME', root);
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
   });
 
-  it('reads valid settings from disk', async () => {
-    const validSettings: AgentSettings = {
-      provider: 'openai',
-      baseUrl: 'https://api.openai.com/v1',
-      apiKey: 'sk-test-key-12345',
-      model: 'gpt-4o',
-    };
-
-    vi.mocked(fs.readFile).mockResolvedValueOnce(JSON.stringify(validSettings));
-
-    const result = await readAgentSettings();
-    expect(result).toEqual(validSettings);
-  });
-
-  it('returns null when settings file does not exist (ENOENT) or is invalid JSON', async () => {
-    const enoentError = new Error('File not found') as Error & { code: string };
-    enoentError.code = 'ENOENT';
-    vi.mocked(fs.readFile).mockRejectedValueOnce(enoentError);
-
-    const result1 = await readAgentSettings();
-    expect(result1).toBeNull();
-
-    vi.mocked(fs.readFile).mockResolvedValueOnce('invalid json content');
-    const result2 = await readAgentSettings();
-    expect(result2).toBeNull();
-
-    vi.mocked(fs.readFile).mockResolvedValueOnce(
-      JSON.stringify({ provider: 'unknown', apiKey: 123 }),
-    );
-    const result3 = await readAgentSettings();
-    expect(result3).toBeNull();
-  });
-
-  it('validates settings before writing and rejects invalid payloads', async () => {
-    const invalidSettings = {
-      provider: 'unsupported-provider',
-      baseUrl: '',
-    };
-
-    const result = await writeAgentSettings(invalidSettings);
-    expect(result).toEqual({
-      ok: false,
-      code: 'INVALID_SETTINGS',
-      userMessage: 'The provided settings are invalid.',
+  it('defaults to the private account and saves it without requiring a key', async () => {
+    expect(await readAgentSettings()).toEqual({ provider: 'codex' });
+    expect(await writeAgentSettings({ provider: 'codex' })).toEqual({
+      ok: true,
     });
-    expect(fs.writeFile).not.toHaveBeenCalled();
+    expect(
+      await new AgentSettingsStore(path).getActiveModelConfig(),
+    ).toBeUndefined();
   });
 
-  it('writes settings atomically via temporary file and rename', async () => {
-    const validSettings: AgentSettings = {
-      provider: 'custom',
-      baseUrl: 'http://localhost:11434/v1',
-      apiKey: '',
-      model: 'deepseek-v3',
-    };
-
-    vi.mocked(fs.mkdir).mockResolvedValueOnce(undefined);
-    vi.mocked(fs.writeFile).mockResolvedValueOnce(undefined);
-    vi.mocked(fs.rename).mockResolvedValueOnce(undefined);
-
-    const result = await writeAgentSettings(validSettings);
-    expect(result).toEqual({ ok: true });
-
-    expect(fs.mkdir).toHaveBeenCalledWith(expect.any(String), {
-      recursive: true,
+  it('keeps both profiles across switches and only exposes the selected credentials to the runtime', async () => {
+    const store = new AgentSettingsStore(path);
+    expect(await writeAgentSettings(custom)).toEqual({ ok: true });
+    expect(await writeAgentSettings(local)).toEqual({ ok: true });
+    expect(await store.getActiveModelConfig()).toEqual({
+      engine: 'ollama',
+      endpoint: local.baseUrl,
+      model: local.model,
     });
-    expect(fs.writeFile).toHaveBeenCalledWith(
-      expect.stringMatching(/\.tmp$/),
-      JSON.stringify(
-        {
-          formatVersion: 1,
-          activeModelConfigId: 'default',
-          modelConfigs: [
-            {
-              id: 'default',
-              endpoint: validSettings.baseUrl,
-              apiKey: validSettings.apiKey,
-              model: validSettings.model,
-            },
-          ],
-          agent: { maxRepairAttempts: 2 },
-        },
-        null,
-        2,
-      ),
-      'utf8',
-    );
-    expect(fs.rename).toHaveBeenCalledWith(
-      expect.stringMatching(/\.tmp$/),
-      expect.not.stringMatching(/\.tmp$/),
-    );
+    expect(await writeAgentSettings({ provider: 'codex' })).toEqual({
+      ok: true,
+    });
+    expect(await store.getActiveModelConfig()).toBeUndefined();
+    expect(await readAgentSettings()).toEqual({
+      provider: 'codex',
+      custom: { baseUrl: custom.baseUrl, model: 'model-a' },
+      local: { engine: 'ollama', baseUrl: local.baseUrl, model: 'local-a' },
+    });
+    expect(
+      await writeAgentSettings({ ...custom, model: 'model-b', apiKey: '' }),
+    ).toEqual({ ok: true });
+    expect(await store.getActiveModelConfig()).toMatchObject({
+      apiKey: 'example-secret',
+      model: 'model-b',
+    });
   });
 
-  it('reads and writes the same isolated home used by Agent and Core', async () => {
-    vi.stubEnv('AGENT_MUSIC_HOME', join('isolated', 'home'));
-    try {
-      vi.mocked(fs.readFile).mockResolvedValueOnce('{}');
-      await readAgentSettings();
-      await writeAgentSettings({
-        provider: 'custom',
-        baseUrl: 'http://localhost/v1',
-        apiKey: 'key',
-        model: 'test',
+  it('does not forward a saved key to a new URL, and keeps previous settings on failure', async () => {
+    await writeAgentSettings(custom);
+    const before = await readFile(path, 'utf8');
+    for (const invalid of [
+      { ...custom, apiKey: '', baseUrl: 'https://other.example/v1' },
+      { ...custom, baseUrl: 'https://user:pass@example.com/v1' },
+      { ...local, baseUrl: 'https://127.0.0.1.example.com/v1' },
+      { ...local, baseUrl: 'not-a-url' },
+      { ...local, model: ' ' },
+      { ...local, apiKey: 'secret' },
+      { provider: 'unknown' },
+    ])
+      expect(await writeAgentSettings(invalid)).toMatchObject({
+        ok: false,
+        code: 'INVALID_SETTINGS',
       });
-      expect(fs.readFile).toHaveBeenCalledWith(
-        join('isolated', 'home', 'settings.json'),
-        'utf8',
-      );
-      expect(fs.rename).toHaveBeenCalledWith(
-        join('isolated', 'home', 'settings.json.tmp'),
-        join('isolated', 'home', 'settings.json'),
-      );
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    expect(await readFile(path, 'utf8')).toBe(before);
   });
 
-  it('handles write failures gracefully without throwing', async () => {
-    const validSettings: AgentSettings = {
-      provider: 'openai',
-      baseUrl: 'https://api.openai.com/v1',
-      apiKey: 'sk-test',
-      model: 'gpt-4o',
-    };
-
-    vi.mocked(fs.mkdir).mockRejectedValueOnce(new Error('Permission denied'));
-
-    const result = await writeAgentSettings(validSettings);
-    expect(result).toEqual({
-      ok: false,
-      code: 'SETTINGS_WRITE_FAILED',
-      userMessage: 'Failed to save settings: Permission denied',
+  it('supports both old desktop formats without dropping inactive configs or repair policy', async () => {
+    await writeFile(path, JSON.stringify({ ...custom, provider: 'openai' }));
+    expect(await readAgentSettings()).toMatchObject({
+      provider: 'custom',
+      custom: { model: 'model-a' },
     });
+    const original = {
+      formatVersion: 1,
+      activeModelConfigId: 'b',
+      modelConfigs: ['a', 'b'].map((id) => ({
+        id,
+        endpoint: custom.baseUrl,
+        model: id,
+        apiKey: 'old-key',
+        parameters: { temperature: 0.2 },
+      })),
+      agent: { maxRepairAttempts: 4 },
+    };
+    await writeFile(path, JSON.stringify(original));
+    expect(await readAgentSettings()).toEqual({
+      provider: 'custom',
+      custom: { model: 'b', baseUrl: custom.baseUrl },
+    });
+    await writeAgentSettings({ provider: 'codex' });
+    expect(await new AgentSettingsStore(path).read()).toEqual({
+      ...original,
+      provider: 'codex',
+    });
+  });
+
+  it('does not silently replace a damaged config with account login', async () => {
+    await writeFile(path, '{broken');
+    expect(await readAgentSettings()).toBeNull();
+    expect(await writeAgentSettings({ provider: 'codex' })).toMatchObject({
+      ok: false,
+    });
+    expect(await readFile(path, 'utf8')).toBe('{broken');
   });
 });
