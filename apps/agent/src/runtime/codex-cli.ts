@@ -49,7 +49,10 @@ export const codexBinary = (): string => {
   );
 };
 
-export const codexEnvironment = (home: string): NodeJS.ProcessEnv => {
+export const codexEnvironment = (
+  home: string,
+  mode: 'isolated' | 'browser-login' = 'isolated',
+): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
     'PATH',
@@ -71,6 +74,26 @@ export const codexEnvironment = (home: string): NodeJS.ProcessEnv => {
     .filter(Boolean)
     .join(',');
   env.CODEX_HOME = home;
+  if (mode === 'browser-login') {
+    // The default browser inherits the CLI's profile paths when it starts.
+    for (const key of [
+      'HOME',
+      'USERPROFILE',
+      'APPDATA',
+      'LOCALAPPDATA',
+      'HOMEDRIVE',
+      'HOMEPATH',
+      'XDG_CONFIG_HOME',
+      'XDG_DATA_HOME',
+      'XDG_RUNTIME_DIR',
+      'DISPLAY',
+      'WAYLAND_DISPLAY',
+      'DBUS_SESSION_BUS_ADDRESS',
+    ]) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+    return env;
+  }
   env.HOME = env.USERPROFILE = join(home, 'profile');
   env.APPDATA = join(home, 'profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = join(home, 'profile', 'AppData', 'Local');

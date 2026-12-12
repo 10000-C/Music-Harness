@@ -19,7 +19,10 @@ const result = spawnSync(
   ],
   {
     cwd: root,
-    env: codexEnvironment(root),
+    env: codexEnvironment(
+      root,
+      process.argv.length === 2 ? 'browser-login' : 'isolated',
+    ),
     stdio: 'inherit',
   },
 );

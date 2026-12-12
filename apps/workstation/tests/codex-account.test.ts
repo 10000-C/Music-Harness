@@ -20,9 +20,9 @@ const cli = vi.hoisted(() =>
   >(),
 );
 vi.mock('node:child_process', () => ({ execFile: cli }));
-vi.mock('@agent-music/agent', () => ({
+vi.mock('@agent-music/agent', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agent-music/agent')>()),
   codexBinary: () => 'bundled-codex',
-  codexEnvironment: (home: string) => ({ CODEX_HOME: home }),
 }));
 
 const { execFile } =
@@ -52,6 +52,16 @@ it('uses the bundled CLI and isolated file credentials for status, browser sign-
   const home = join(root, 'codex');
   const store = ['-c', 'cli_auth_credentials_store="file"'];
   vi.stubEnv('OPENAI_API_KEY', 'do-not-inherit');
+  vi.stubEnv('CODEX_API_KEY', 'do-not-inherit');
+  vi.stubEnv('CODEX_HOME', 'terminal-codex');
+  vi.stubEnv('MUSIC_API_KEY', 'do-not-inherit');
+  const profile = {
+    HOME: 'user-home',
+    USERPROFILE: 'user-profile',
+    APPDATA: 'user-roaming',
+    LOCALAPPDATA: 'user-local',
+  };
+  for (const [key, value] of Object.entries(profile)) vi.stubEnv(key, value);
   expect(await account.run('status')).toEqual({ status: 'signed-in' });
   expect(await account.run('login')).toEqual({ status: 'signed-in' });
   expect(await account.run('logout')).toEqual({ status: 'signed-out' });
@@ -61,9 +71,16 @@ it('uses the bundled CLI and isolated file credentials for status, browser sign-
     ['login', ...store],
     ['logout', ...store],
   ]);
-  for (const [file, , options] of cli.mock.calls) {
+  expect(cli.mock.calls[1]?.[2].env).toMatchObject(profile);
+  for (const [file, args, options] of cli.mock.calls) {
     expect(file).toBe('bundled-codex');
-    expect(options.env).toEqual({ CODEX_HOME: home });
+    expect(options.env?.CODEX_HOME).toBe(home);
+    expect(options.env).not.toHaveProperty('OPENAI_API_KEY');
+    expect(options.env).not.toHaveProperty('CODEX_API_KEY');
+    expect(options.env).not.toHaveProperty('MUSIC_API_KEY');
+    if (args.includes('status') || args.includes('logout')) {
+      expect(options.env?.USERPROFILE).toBe(join(home, 'profile'));
+    }
     expect(options).toMatchObject({
       cwd: home,
       shell: false,

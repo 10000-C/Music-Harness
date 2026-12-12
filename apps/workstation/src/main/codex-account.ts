@@ -44,7 +44,10 @@ async function execute(
       commands[action],
       {
         cwd: home,
-        env: codexEnvironment(home),
+        env: codexEnvironment(
+          home,
+          action === 'login' ? 'browser-login' : 'isolated',
+        ),
         shell: false,
         windowsHide: true,
         signal,
