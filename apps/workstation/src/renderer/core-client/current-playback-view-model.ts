@@ -1,5 +1,7 @@
 import {
   TRACK_IDS,
+  getSoundPreset,
+  DEFAULT_SOUND_CONFIG,
   type PlaybackCompilation,
   type TimelineViewModel as CoreTimelineViewModel,
 } from '@agent-music/contracts';
@@ -9,15 +11,6 @@ import type {
   MeterDenominator,
   RendererTimelineViewModel,
 } from '../b-contracts/index.js';
-
-const labels: Record<(typeof TRACK_IDS)[number], string> = {
-  'track.drums': 'Drums',
-  'track.bass': 'Bass',
-  'track.keys': 'Keys',
-  'track.guitar': 'Guitar',
-  'track.strings': 'Strings',
-  'track.winds': 'Winds',
-};
 
 const keyTonics = new Set<KeyTonic>([
   'C',
@@ -57,12 +50,16 @@ export const createCurrentPlaybackViewModel = (
     const midiTrack = compilation.midiDocument.tracks[index];
     if (coreTrack?.trackId !== trackId || midiTrack?.trackId !== trackId)
       return null;
+    const label = getSoundPreset(
+      (compilation.soundConfig ?? DEFAULT_SOUND_CONFIG).tracks[trackId]
+        .presetId,
+    ).instrument;
     return {
       trackId,
-      label: labels[trackId],
+      label,
       clips: coreTrack.clips.map((clip) => ({
         ...clip,
-        label: labels[trackId],
+        label,
         density: Math.min(
           1,
           midiTrack.notes.filter(

@@ -1,3 +1,8 @@
+import {
+  getSoundPreset,
+  slotNumber,
+  type SoundConfig,
+} from '@agent-music/contracts';
 import { useCallback, useRef, useState } from 'react';
 import type {
   RendererTimelineViewModel,
@@ -13,6 +18,7 @@ import { ClipMusicPreview } from './timeline/clip-music-preview.js';
 import { trackPresentation } from './timeline/track-palette.js';
 
 interface ArrangementMapProps {
+  readonly sounds?: SoundConfig;
   readonly timeline: RendererTimelineViewModel | null;
   readonly playbackTick: Tick;
   readonly focusedTrackId: TrackId;
@@ -65,6 +71,7 @@ const timelineLeftExpression = (ratio: number): string =>
     : `calc(var(--arrangement-header-width, 192px) + (100% - var(--arrangement-header-width, 192px) - var(--arrangement-right-pad, 16px)) * ${String(ratio)})`;
 
 export const ArrangementMap = ({
+  sounds,
   timeline,
   playbackTick,
   focusedTrackId,
@@ -334,6 +341,12 @@ export const ArrangementMap = ({
         </div>
         {timeline.tracks.map((track) => {
           const presentation = trackPresentation[track.trackId];
+          const preset = sounds
+            ? getSoundPreset(sounds.tracks[track.trackId].presetId)
+            : undefined;
+          const name = preset?.instrument ?? presentation.label;
+          const number = slotNumber(track.trackId);
+          const identity = `Track ${number} · ${name}`;
           const muted = mutedTrackIds.has(track.trackId);
           const soloed = soloTrackIds.has(track.trackId);
           return (
@@ -347,7 +360,8 @@ export const ArrangementMap = ({
                 className="arrangement-map__identity"
                 type="button"
                 aria-pressed={focusedTrackId === track.trackId}
-                aria-label={`Show ${presentation.label} sound`}
+                aria-label={`Show ${name} sound · Track ${number}`}
+                title={preset ? `${identity} · ${preset.label}` : identity}
                 onClick={() => {
                   onFocusTrack(track.trackId);
                 }}
@@ -359,14 +373,19 @@ export const ArrangementMap = ({
                     } as React.CSSProperties
                   }
                 >
-                  {presentation.shortLabel}
+                  {number}
                 </span>
-                <strong>{presentation.label}</strong>
+                <strong>
+                  {name}
+                  {preset && preset.label !== name && (
+                    <small>{preset.label}</small>
+                  )}
+                </strong>
               </button>
               <div className="arrangement-map__mix">
                 <button
                   type="button"
-                  aria-label={`${muted ? 'Unmute' : 'Mute'} ${presentation.label}`}
+                  aria-label={`${muted ? 'Unmute' : 'Mute'} ${identity}`}
                   aria-pressed={muted}
                   onClick={() => {
                     onToggleMute(track.trackId);
@@ -376,7 +395,7 @@ export const ArrangementMap = ({
                 </button>
                 <button
                   type="button"
-                  aria-label={`${soloed ? 'Unsolo' : 'Solo'} ${presentation.label}`}
+                  aria-label={`${soloed ? 'Unsolo' : 'Solo'} ${identity}`}
                   aria-pressed={soloed}
                   onClick={() => {
                     onToggleSolo(track.trackId);
@@ -423,11 +442,15 @@ export const ArrangementMap = ({
                           ),
                         } as React.CSSProperties
                       }
-                      title={`${presentation.label}: ${clip.label}`}
+                      title={
+                        preset
+                          ? `${identity} · ${preset.label}`
+                          : `${name}: ${clip.label}`
+                      }
                     >
                       <span className="arrangement-map__clip-header">
                         <span className="arrangement-map__clip-label">
-                          {clip.label}
+                          {preset ? `${number} · ${name}` : clip.label}
                         </span>
                         {clip.noteMarkers.length > 0 && (
                           <span className="arrangement-map__clip-count">

@@ -3981,3 +3981,38 @@ select {
     flex-wrap: wrap;
   }
 }
+
+.tone-console__instrument {
+  min-width: 90px;
+  max-width: 154px;
+  height: 28px;
+  color: var(--text-primary);
+  color-scheme: dark;
+  background: var(--bg-well);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.arrangement-map__identity small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1.6;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.tone-console__header h2 {
+  white-space: nowrap;
+}
+@container (max-width: 700px) {
+  .tone-console__header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tone-console__actions {
+    margin-left: auto;
+  }
+}

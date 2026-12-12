@@ -9,6 +9,7 @@ import {
   DEFAULT_SOUND_CONFIG,
   EFFECTS,
   sameEffects,
+  slotNumber,
   type EffectChain,
   TRACK_IDS,
   getSoundPreset,
@@ -30,7 +31,6 @@ import type {
   RuntimeSource,
   SourceAwarePlaybackAdapter,
 } from '../opendaw-runtime/index.js';
-import { trackPresentation } from './timeline/track-palette.js';
 
 interface SoundRevision {
   readonly projectId: ProjectId;
@@ -139,7 +139,7 @@ function describeChanges(before: SoundConfig, after: SoundConfig): string[] {
         fields.push(
           `${field} ${String(from[field])} → ${String(patch[field])}`,
         );
-    return `${trackPresentation[trackId].label}: ${fields.join(', ')}`;
+    return `Track ${slotNumber(trackId)} · ${getSoundPreset(after.tracks[trackId].presetId).instrument}: ${fields.join(', ')}`;
   });
 }
 
@@ -335,6 +335,7 @@ export function useSoundReview({
   };
   return {
     confirmLeave,
+    sounds: active,
     dirty: !!draft,
     saving,
     changes:

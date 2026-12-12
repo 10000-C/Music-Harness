@@ -111,7 +111,7 @@ it('previews an empty track, stages and compares sound-only edits and continues 
     );
     await button('Create Project').click();
     await page.getByText(/^Session ·/).waitFor();
-    await button('Show Guitar sound').click();
+    await button('Show Guitar sound · Track 03').click();
     const original = await readFile(join(project, 'composition.abc'), 'utf8');
     const current = await driver.current();
     await button('Choose preset: Clean Guitar').click();
@@ -257,7 +257,7 @@ it('previews an empty track, stages and compares sound-only edits and continues 
     await button('Project actions').click();
     await page.getByRole('menuitem', { name: 'Close Project' }).click();
     await button('Create Project').click();
-    await button('Show Piano sound').click();
+    await button('Show Piano sound · Track 04').click();
     await button('Track effects').click();
     const library = page.getByLabel('Effect preset', { exact: true });
     await library.selectOption({ label: 'My room' });

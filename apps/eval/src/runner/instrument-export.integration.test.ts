@@ -68,7 +68,7 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
       .waitFor();
     const button = (name: string) =>
       page.getByRole('button', { name, exact: true });
-    await button('Show Drums sound').click();
+    await button('Show Drums sound · Track 01').click();
     await button('Choose preset: Standard Kit').waitFor();
     await button('Play').click();
     await button('Pause').waitFor();
@@ -120,7 +120,7 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     await button('Project actions').click();
     await page.getByRole('menuitem', { name: 'Close Project' }).click();
     await button('Open Project').click();
-    await button('Show Drums sound').click();
+    await button('Show Drums sound · Track 01').click();
     await page
       .getByRole('button', { name: 'Choose preset: Room Kit', disabled: false })
       .waitFor();

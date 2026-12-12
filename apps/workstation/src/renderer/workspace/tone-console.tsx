@@ -1,6 +1,8 @@
 import { EffectRack } from './effect-rack.js';
 import {
   DEFAULT_SOUND_CONFIG,
+  INSTRUMENT_NAMES,
+  slotNumber,
   getSoundPreset,
   sameTrackSound,
   SOUND_PRESETS,
@@ -43,23 +45,6 @@ const controls = [
   ['pan', 'Pan'],
 ] as const;
 
-function presetGroups(trackId: TrackId) {
-  const recommended = SOUND_PRESETS.filter(
-    (preset) => preset.group === trackId,
-  );
-  if (trackId === 'track.drums')
-    return [{ label: 'Drum kits', presets: recommended }];
-  return [
-    { label: 'Recommended', presets: recommended },
-    {
-      label: 'Other instruments',
-      presets: SOUND_PRESETS.filter(
-        (preset) => !preset.drums && preset.group !== trackId,
-      ),
-    },
-  ];
-}
-
 // Switching tracks always reopens the inspector and clears the previous search.
 export const ToneConsole = (props: ToneConsoleProps) => (
   <TrackInspector key={props.trackId} {...props} />
@@ -86,6 +71,8 @@ function TrackInspector({
   const [showEffects, setShowEffects] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const track = trackPresentation[trackId];
+  const instrument = getSoundPreset(sound.presetId).instrument;
+  const number = slotNumber(trackId);
 
   if (collapsed) {
     return (
@@ -102,7 +89,7 @@ function TrackInspector({
             <SlidersHorizontalIcon weight="bold" />
           </span>
           <span className="tone-console-dock__title">
-            Sound character · <strong>{track.label}</strong>
+            Track {number} · <strong>{instrument}</strong>
             {dirty && ' · Draft'}
           </span>
           <span className="tone-console-dock__badge">Show</span>
@@ -112,7 +99,10 @@ function TrackInspector({
   }
 
   const locked = disabled || saving;
-  const defaults = DEFAULT_SOUND_CONFIG.tracks[trackId];
+  const defaults = {
+    ...DEFAULT_SOUND_CONFIG.tracks[trackId],
+    presetId: sound.presetId,
+  };
   const pan = sound.pan === 64 ? 'Center' : sound.pan < 64 ? 'Left' : 'Right';
 
   const actions = (
@@ -137,7 +127,7 @@ function TrackInspector({
           }
           onClick={() => onChange?.(showEffects ? { effects: [] } : defaults)}
         >
-          {showEffects ? 'Clear chain' : 'Reset to defaults'}
+          {showEffects ? 'Clear chain' : 'Reset controls'}
         </button>
       </div>
       <div className="tone-console__row">
@@ -168,15 +158,33 @@ function TrackInspector({
       <header className="tone-console__header">
         <h2 id="tone-console-title">
           <i style={{ backgroundColor: track.color }} />
-          Sound character · {track.label}
+          Track {number}
         </h2>
+        <select
+          className="tone-console__instrument"
+          aria-label="Instrument"
+          value={instrument}
+          disabled={locked || !onChange}
+          onChange={(event) => {
+            const first = SOUND_PRESETS.find(
+              (p) => p.instrument === event.currentTarget.value,
+            );
+            if (first) onChange?.({ presetId: first.id });
+          }}
+        >
+          {INSTRUMENT_NAMES.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
         <span className="tone-console__status" role="status">
           {notice ?? (editingCandidate ? 'Editing Candidate' : 'Current')}
           {dirty && ' · Draft'}
         </span>
         <div
           className="tone-console__actions"
-          aria-label={`${track.label} controls`}
+          aria-label={`Track ${number} controls`}
         >
           <button
             type="button"
@@ -234,7 +242,7 @@ function TrackInspector({
         </EffectRack>
       ) : (
         <PresetChooser
-          trackId={trackId}
+          key={instrument}
           presetId={sound.presetId}
           disabled={locked || !onChange}
           onSelect={(presetId) => onChange?.({ presetId })}
@@ -285,13 +293,11 @@ function TrackInspector({
 }
 
 function PresetChooser({
-  trackId,
   presetId,
   disabled,
   onSelect,
   children,
 }: {
-  trackId: TrackId;
   presetId: string;
   disabled: boolean;
   onSelect: (id: string) => void;
@@ -299,22 +305,16 @@ function PresetChooser({
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const groups = presetGroups(trackId);
-  const presets = groups.flatMap((group) => group.presets);
   const current = getSoundPreset(presetId);
-  const index = presets.findIndex((preset) => preset.id === presetId);
+  const presets = SOUND_PRESETS.filter(
+    (p) => p.instrument === current.instrument,
+  );
+  const index = presets.findIndex((p) => p.id === presetId);
   const browsing = query !== null && !disabled;
   const matches = (query ?? '').trim().toLowerCase();
-  const filtered = matches
-    ? groups
-        .map((group) => ({
-          ...group,
-          presets: group.presets.filter((preset) =>
-            preset.label.toLowerCase().includes(matches),
-          ),
-        }))
-        .filter((group) => group.presets.length > 0)
-    : groups;
+  const filtered = presets.filter((p) =>
+    p.label.toLowerCase().includes(matches),
+  );
 
   function step(direction: 1 | -1) {
     setQuery(null);
@@ -346,7 +346,7 @@ function PresetChooser({
         <button
           type="button"
           aria-label="Previous preset"
-          disabled={disabled}
+          disabled={disabled || presets.length < 2}
           onClick={() => {
             step(-1);
           }}
@@ -370,7 +370,7 @@ function PresetChooser({
         <button
           type="button"
           aria-label="Next preset"
-          disabled={disabled}
+          disabled={disabled || presets.length < 2}
           onClick={() => {
             step(1);
           }}
@@ -390,7 +390,7 @@ function PresetChooser({
               setQuery(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
-              const first = filtered[0]?.presets[0];
+              const first = filtered[0];
               if (
                 event.key === 'Enter' &&
                 first &&
@@ -406,23 +406,21 @@ function PresetChooser({
           </button>
           <div key={matches} className="tone-console__results">
             {filtered.length === 0 && <p role="status">No matching presets</p>}
-            {filtered.map(({ label, presets }) => (
-              <div role="group" aria-label={label} key={label}>
-                <h3>{label}</h3>
-                {presets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={preset.id === presetId}
-                    onClick={() => {
-                      choose(preset.id);
-                    }}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            ))}
+            <div role="group" aria-label={`${current.instrument} presets`}>
+              <h3>{current.instrument} presets</h3>
+              {filtered.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={preset.id === presetId}
+                  onClick={() => {
+                    choose(preset.id);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
         </>
       ) : (

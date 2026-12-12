@@ -1902,6 +1902,7 @@ const LiveProjectWorkspace = () => {
                 {timeline !== null && playback !== null ? (
                   <>
                     <ArrangementMap
+                      sounds={review.sounds}
                       timeline={timeline}
                       playbackTick={playback.positionTick}
                       focusedTrackId={focusedTrackId}

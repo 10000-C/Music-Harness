@@ -134,7 +134,7 @@ it('shows MCP progress and lets the user audition, switch and discard the genera
       Guitar: 'Clean Guitar',
       Piano: 'Grand Piano',
       Strings: 'String Ensemble',
-      Winds: 'Flute',
+      Flute: 'Flute',
     })) {
       await page.getByRole('button', { name: `Show ${track} sound` }).click();
       await page
