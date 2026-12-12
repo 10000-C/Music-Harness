@@ -90,6 +90,9 @@ importers:
       abcjs:
         specifier: 6.6.4
         version: 6.6.4
+      freeverb:
+        specifier: 1.1.2
+        version: 1.1.2
       midi-file:
         specifier: 1.2.4
         version: 1.2.4
@@ -2210,6 +2213,9 @@ packages:
         integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==,
       }
     engines: { node: '>= 0.6' }
+
+  freeverb@1.1.2:
+    resolution: {integrity: sha512-trUhX5RPeLS6f/MGefFhUb/SB3VTpITZcH0zqH2RDHFp3y7MCKtVBkJToop+bz40CZ9K7YZZFn/WB1+Vh9YLuw==}
 
   fresh@2.0.0:
     resolution:
@@ -4554,6 +4560,8 @@ snapshots:
   flatted@3.4.4: {}
 
   forwarded@0.2.0: {}
+
+  freeverb@1.1.2: {}
 
   fresh@2.0.0: {}
 

@@ -28,6 +28,7 @@
     "@modelcontextprotocol/sdk": "1.30.0",
     "@phosphor-icons/react": "2.1.10",
     "abcjs": "6.6.4",
+    "freeverb": "1.1.2",
     "midi-file": "1.2.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
