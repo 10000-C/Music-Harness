@@ -67,6 +67,8 @@ let handler: CandidateIpcHandler;
 beforeEach(() => {
   fake = {
     startTask: vi.fn(() => Promise.resolve(task)),
+    updateTrackSound: vi.fn(),
+    finishTask: vi.fn(),
     cancelTask: vi.fn(() => Promise.resolve(readyCandidate)),
     cancelActiveTaskForAgentLoss: vi.fn(() => Promise.resolve(readyCandidate)),
     approveScopeExtension: vi.fn(() => Promise.resolve(expandedTask)),

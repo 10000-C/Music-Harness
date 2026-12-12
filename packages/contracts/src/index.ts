@@ -33,6 +33,9 @@ export type {
 } from './agent.js';
 export type {
   CandidateCommand,
+  SaveSoundCommand,
+  SoundEditSource,
+  SoundEdit,
   CandidateErrorCode,
   CandidateEvent,
   CandidateOperation,

@@ -172,6 +172,118 @@ const deferred = <T>() => {
 };
 
 describe('CandidateTransaction lifecycle', () => {
+  it('blocks concurrent starts before project reads and checks the expected audition checkpoint', async () => {
+    const { transaction, repository } = createHarness();
+    const start = transaction.startTask({
+      projectId,
+      scope: wholeProjectScope,
+    });
+    await expect(
+      transaction.startTask({ projectId, scope: wholeProjectScope }),
+    ).rejects.toMatchObject({ code: 'TASK_BUSY' });
+    const task = await start;
+    expect(repository.create).toHaveBeenCalledTimes(1);
+    await transaction.finishTask(envelopeFor(task));
+    for (const expected of [
+      { candidateId: null, revision: 'C0' },
+      { candidateId, revision: 'C0' },
+    ]) {
+      await expect(
+        transaction.startTask({
+          projectId,
+          scope: wholeProjectScope,
+          expected,
+        }),
+      ).rejects.toMatchObject({ code: 'CANDIDATE_BASELINE_CHANGED' });
+    }
+    expect(transaction.readState().candidate?.state).toBe('ready');
+  });
+
+  it('keeps sound-only edits out of ABC, protects other tracks and rejects worktree tampering', async () => {
+    const { transaction, repository } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: { type: 'wholeProject', trackIds: ['track.guitar'] },
+      soundOnly: true,
+    });
+    const envelope = envelopeFor(task);
+    expect(task.allowedOperations).toEqual([
+      'updateTrackSound',
+      'updateTrackMix',
+    ]);
+    await expect(
+      transaction.applyScopedMusicChange({
+        envelope,
+        replacements: [{ trackId: 'track.guitar', abc: 'C4' }],
+      }),
+    ).rejects.toMatchObject({ code: 'OPERATION_NOT_ALLOWED' });
+    await expect(
+      transaction.updateTrackSound({
+        envelope,
+        trackId: 'track.bass',
+        patch: { volume: 80 },
+      }),
+    ).rejects.toMatchObject({ code: 'OPERATION_NOT_ALLOWED' });
+    await expect(
+      transaction.updateTrackSound({
+        envelope,
+        trackId: 'track.guitar',
+        patch: { presetId: 'standard-kit' },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(repository.writeSoundConfig).not.toHaveBeenCalled();
+    repository.readAuthority.mockResolvedValueOnce({
+      projectManifestSource: '{}',
+      compositionSource: initialSource.replace('z4', 'C4'),
+    });
+    await expect(transaction.finishTask(envelope)).rejects.toMatchObject({
+      code: 'UNEXPECTED_CANDIDATE_CHANGE',
+    });
+    expect(repository.createCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('requires whole-track authorization and a current scope revision before changing sound', async () => {
+    const { transaction } = createHarness();
+    const task = await transaction.startTask({
+      projectId,
+      scope: {
+        type: 'timeRange',
+        trackIds: ['track.guitar'],
+        startTick: 0 as never,
+        endTick: 3840 as never,
+      },
+    });
+    const envelope = envelopeFor(task);
+    const update = {
+      envelope,
+      trackId: 'track.guitar',
+      patch: { volume: 80 },
+    } as const;
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'OPERATION_NOT_ALLOWED',
+    });
+    const pending = await transaction.requestScopeExtension({
+      envelope,
+      requestedScope: { type: 'wholeProject', trackIds: ['track.guitar'] },
+    });
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'TASK_SCOPE_EXTENSION_PENDING',
+    });
+    const expanded = await transaction.approveScopeExtension({
+      taskId,
+      requestId: pending.requestId,
+    });
+    await expect(transaction.updateTrackSound(update)).rejects.toMatchObject({
+      code: 'STALE_SCOPE_REVISION',
+    });
+    await expect(
+      transaction.updateTrackSound({
+        ...update,
+        envelope: envelopeFor(expanded),
+      }),
+    ).resolves.toMatchObject({ volume: 80 });
+  });
+
   it('creates the first formal Task on a Candidate frozen to clean Current', async () => {
     const { transaction, repository } = createHarness();
 
@@ -198,6 +310,8 @@ describe('CandidateTransaction lifecycle', () => {
       'replaceScopedMusic',
       'updateMusicalProperties',
       'resizeComposition',
+      'updateTrackSound',
+      'updateTrackMix',
     ]);
     expect(task).not.toHaveProperty('userIntent');
     expect(task).not.toHaveProperty('modelConfigurationId');
@@ -314,7 +428,11 @@ describe('CandidateTransaction authorization', () => {
       projectId,
       scope: { type: 'wholeProject', trackIds: ['track.drums'] },
     });
-    expect(subsetTask.allowedOperations).toEqual(['replaceScopedMusic']);
+    expect(subsetTask.allowedOperations).toEqual([
+      'replaceScopedMusic',
+      'updateTrackSound',
+      'updateTrackMix',
+    ]);
 
     const timed = createHarness();
     const timedTask = await timed.transaction.startTask({
@@ -337,6 +455,8 @@ describe('CandidateTransaction authorization', () => {
       'replaceScopedMusic',
       'updateMusicalProperties',
       'resizeComposition',
+      'updateTrackSound',
+      'updateTrackMix',
     ]);
   });
 
@@ -701,7 +821,7 @@ describe('CandidateTransaction A2-backed operations', () => {
     expect(repository.readAuthority).toHaveBeenCalledWith(
       expect.objectContaining({ candidateId }),
     );
-    expect(compile).toHaveBeenCalledWith(initialSource);
+    expect(compile).toHaveBeenCalledWith(initialSource, undefined);
     expect(getScoped).toHaveBeenCalledWith(
       expectedCompilation,
       wholeProjectScope,
@@ -767,7 +887,7 @@ describe('CandidateTransaction A2-backed operations', () => {
         replacements: [{ trackId: 'track.drums', abc: 'z4' }],
       }),
     ).resolves.toBe(nextCompilation);
-    expect(compile).toHaveBeenCalledWith(initialSource);
+    expect(compile).toHaveBeenCalledWith(initialSource, undefined);
     expect(replace).toHaveBeenCalledWith(compilation, wholeProjectScope, [
       { trackId: 'track.drums', abc: 'z4' },
     ]);
@@ -1417,7 +1537,7 @@ describe('CandidateTransaction acceptCandidate', () => {
         },
       },
     });
-    expect(finalCompile).toHaveBeenCalledWith(initialSource);
+    expect(finalCompile).toHaveBeenCalledWith(initialSource, undefined);
     expect(serializedWrites).not.toHaveBeenCalled();
     expect(repository.commitCompositionToCurrent).not.toHaveBeenCalled();
   });

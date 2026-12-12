@@ -98,6 +98,8 @@ const makeHarness = () => {
   const scopeExtensionRequest = vi.fn().mockResolvedValue('approved');
 
   const agent: CandidateAgentPort = {
+    getTrackSound: vi.fn(),
+    updateTrackSound: vi.fn(),
     getTaskContext,
     getScopedComposition,
     requestScopeExtension,
