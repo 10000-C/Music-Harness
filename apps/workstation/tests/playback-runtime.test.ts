@@ -50,7 +50,7 @@ const deferred = (): {
 };
 
 describe('PlaybackRuntime public interface', () => {
-  it('rejects unknown presets, incompatible kits and invalid controls before reaching the synth', async () => {
+  it('rejects unknown presets, invalid effects and out-of-range controls before reaching the synth', async () => {
     const runtime = createInMemoryPlaybackRuntime();
     const sound = {
       presetId: 'nylon-guitar',
@@ -62,7 +62,7 @@ describe('PlaybackRuntime public interface', () => {
     for (const type of ['previewSound', 'auditionSound'] as const) {
       for (const patch of [
         { presetId: 'missing' },
-        { presetId: 'room-kit' },
+        { effects: [{ id: 'delay@1' as const, params: { feedback: 120 } }] },
         { volume: 128 },
         { pan: -1 },
         { brightness: 0.5 },
@@ -83,6 +83,13 @@ describe('PlaybackRuntime public interface', () => {
     });
     await expect(
       runtime.send({ type: 'auditionSound', trackId, sound }),
+    ).resolves.toEqual({ status: 'applied' });
+    await expect(
+      runtime.send({
+        type: 'auditionSound',
+        trackId,
+        sound: { ...sound, presetId: 'room-kit' },
+      }),
     ).resolves.toEqual({ status: 'applied' });
     await runtime.dispose();
   });
