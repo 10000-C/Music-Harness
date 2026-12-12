@@ -25,7 +25,7 @@ import { MusicCoreMcpHttpServer } from '../../../workstation/src/core/mcp/music-
 import { MusicCoreToolHost } from '../../../workstation/src/core/mcp/music-core-tool-host.js';
 import { ProjectFoundation } from '../../../workstation/src/core/project/project-foundation.js';
 import { createTemporaryDirectory } from '../../../workstation/src/core/project/test-support.js';
-import { StrandsTaskBootstrapper } from '../mcp/task-bootstrapper.js';
+import { TaskBootstrapper } from '../mcp/task-bootstrapper.js';
 import { StrandsAgentRuntimeFactory } from '../runtime/strands-agent-factory.js';
 import { AgentWorkflow } from './agent-workflow.js';
 
@@ -367,7 +367,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
         descriptors,
         storageRoot: await makeStorageRoot(),
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
       settings,
       createExecutionId: () => executionId,
@@ -454,7 +454,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
         descriptors,
         storageRoot: await makeStorageRoot(),
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
       settings: secondSettings,
       createExecutionId: () => executionId,
@@ -523,7 +523,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
         descriptors,
         storageRoot: await makeStorageRoot(),
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
       settings: thirdSettings,
       createExecutionId: () => executionId,

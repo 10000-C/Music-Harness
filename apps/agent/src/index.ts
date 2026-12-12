@@ -5,7 +5,7 @@ import type { AgentExecutionId, AgentSessionId } from '@agent-music/contracts';
 import type { AgentLogger } from './logging/index.js';
 import type { AgentDiagnostics } from './diagnostics/index.js';
 import { RuntimeDescriptorDiscovery } from './mcp/runtime-descriptor.js';
-import { StrandsTaskBootstrapper } from './mcp/task-bootstrapper.js';
+import { TaskBootstrapper } from './mcp/task-bootstrapper.js';
 import { StrandsAgentRuntimeFactory } from './runtime/index.js';
 import { readStrandsConversation, SessionRegistry } from './session/index.js';
 import { AgentService } from './service/index.js';
@@ -123,7 +123,7 @@ export const createAgentService = (
       ? {}
       : { diagnostics: options.diagnostics.diagnostics }),
   });
-  const coreControl = new StrandsTaskBootstrapper(descriptors);
+  const coreControl = new TaskBootstrapper(descriptors);
   const workflow = new AgentWorkflow({
     runtimeFactory,
     taskBootstrap: coreControl,

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MusicCoreMcpHttpServer } from '../../../workstation/src/core/mcp/music-core-mcp-server.js';
 import { P0_MCP_TOOL_NAMES } from '../../../workstation/src/core/mcp/music-core-tool-host.js';
-import { StrandsTaskBootstrapper } from '../mcp/task-bootstrapper.js';
+import { TaskBootstrapper } from '../mcp/task-bootstrapper.js';
 import { StrandsAgentRuntimeFactory } from '../runtime/strands-agent-factory.js';
 import { AgentWorkflow } from './agent-workflow.js';
 
@@ -310,7 +310,7 @@ describe('AgentWorkflow + real Strands + MCP', () => {
         descriptors,
         storageRoot,
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: { cancelTask: vi.fn().mockResolvedValue(undefined) },
       settings,
       createExecutionId: () => executionId,
@@ -415,7 +415,7 @@ describe('AgentWorkflow + real Strands + MCP', () => {
         descriptors,
         storageRoot,
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: { cancelTask: vi.fn().mockResolvedValue(undefined) },
       settings,
       createExecutionId: () => executionId,
@@ -536,7 +536,7 @@ describe('AgentWorkflow + real Strands + MCP', () => {
         descriptors,
         storageRoot,
       }),
-      taskBootstrap: new StrandsTaskBootstrapper(descriptors),
+      taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: { cancelTask: rollback },
       settings,
       createExecutionId: () => executionId,
