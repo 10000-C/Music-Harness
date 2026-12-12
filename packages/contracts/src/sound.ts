@@ -1,3 +1,4 @@
+import { isEffectChain, sameEffects, type EffectChain } from './effects.js';
 import { TRACK_IDS, type TrackId } from './domain.js';
 
 export interface SoundPreset {
@@ -90,6 +91,7 @@ export interface TrackSound {
   readonly volume: number;
   readonly brightness: number;
   readonly pan: number;
+  readonly effects?: EffectChain;
 }
 export type TrackSoundPatch = Partial<TrackSound>;
 export interface SoundConfig {
@@ -129,6 +131,7 @@ export function isTrackSoundPatch(
   return (
     fields.length > 0 &&
     fields.every(([key, v]) => {
+      if (key === 'effects') return isEffectChain(v);
       if (key === 'presetId')
         return (
           typeof v === 'string' &&
@@ -145,7 +148,12 @@ export function isTrackSound(
   trackId: TrackId,
   value: unknown,
 ): value is TrackSound {
-  return isTrackSoundPatch(trackId, value) && Object.keys(value).length === 4;
+  return (
+    isTrackSoundPatch(trackId, value) &&
+    ['presetId', 'volume', 'brightness', 'pan'].every((key) =>
+      Object.hasOwn(value, key),
+    )
+  );
 }
 export function isSoundConfig(value: unknown): value is SoundConfig {
   if (
@@ -166,7 +174,8 @@ export const sameTrackSound = (a: TrackSound, b: TrackSound): boolean =>
   a.presetId === b.presetId &&
   a.volume === b.volume &&
   a.brightness === b.brightness &&
-  a.pan === b.pan;
+  a.pan === b.pan &&
+  sameEffects(a.effects, b.effects);
 export function patchTrackSound(
   config: SoundConfig,
   trackId: TrackId,

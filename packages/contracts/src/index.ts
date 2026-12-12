@@ -118,3 +118,4 @@ export type {
 } from './project.js';
 
 export * from './sound.js';
+export * from './effects.js';
