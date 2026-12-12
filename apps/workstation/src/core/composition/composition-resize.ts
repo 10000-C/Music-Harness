@@ -148,7 +148,10 @@ export const resizeComposition = (
         `${body.trim()} ${Array.from({ length: count }, () => rest).join(' ')}`,
     );
     return {
-      compilation: compileComposition(canonical),
+      compilation: compileComposition(
+        canonical,
+        compilation.playback.soundConfig,
+      ),
       previousMeasureCount: currentMeasureCount,
       targetMeasureCount,
     };
@@ -197,7 +200,10 @@ export const resizeComposition = (
     },
   );
   return {
-    compilation: compileComposition(canonical),
+    compilation: compileComposition(
+      canonical,
+      compilation.playback.soundConfig,
+    ),
     previousMeasureCount: currentMeasureCount,
     targetMeasureCount,
   };

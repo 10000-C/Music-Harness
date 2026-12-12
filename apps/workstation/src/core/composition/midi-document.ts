@@ -2,6 +2,10 @@ import { writeMidi, type MidiData, type MidiEvent } from 'midi-file';
 
 import {
   PROJECT_PPQ,
+  DEFAULT_SOUND_CONFIG,
+  getSoundPreset,
+  type SoundConfig,
+  type TrackSound,
   TRACK_IDS,
   type KeyEvent,
   type MidiNoteEvent,
@@ -181,6 +185,7 @@ const createSemanticTrack = (
 
 const createMidiTrackEvents = (
   track: StandardMidiTrack,
+  sound: TrackSound,
   totalTicks: number,
 ): MidiEvent[] => {
   const events: AbsoluteMidiEvent[] = [
@@ -215,11 +220,26 @@ const createMidiTrackEvents = (
       event: {
         type: 'programChange',
         channel: track.channel,
-        programNumber: trackInstruments[track.trackId].program,
+        programNumber: getSoundPreset(sound.presetId).program,
       },
     },
   ];
-
+  for (const [controllerType, value] of [
+    [7, sound.volume],
+    [74, sound.brightness],
+    [10, sound.pan],
+  ] as const) {
+    events.push({
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType,
+        value,
+      },
+    });
+  }
   for (const note of track.notes) {
     events.push(
       {
@@ -250,6 +270,7 @@ const createMidiTrackEvents = (
 
 export const createStandardMidiDocument = (
   compilation: CanonicalAbcCompilation,
+  soundConfig: SoundConfig = DEFAULT_SOUND_CONFIG,
 ): StandardMidiDocument => {
   const tracks = TRACK_IDS.map((_trackId, index) =>
     createSemanticTrack(compilation, index),
@@ -263,7 +284,11 @@ export const createStandardMidiDocument = (
     tracks: [
       createMetaTrack(compilation),
       ...tracks.map((track) =>
-        createMidiTrackEvents(track, compilation.totalTicks),
+        createMidiTrackEvents(
+          track,
+          soundConfig.tracks[track.trackId],
+          compilation.totalTicks,
+        ),
       ),
     ],
   };

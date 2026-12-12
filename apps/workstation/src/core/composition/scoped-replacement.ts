@@ -219,7 +219,7 @@ export const replaceScopedMusic = (
 
   const editedSource = applySourceEdits(compilation.canonicalAbc, edits);
   const canonical = canonicalizeExternalAbc(editedSource);
-  const next = compileComposition(canonical);
+  const next = compileComposition(canonical, compilation.playback.soundConfig);
 
   if (
     scope.type === 'timeRange' &&

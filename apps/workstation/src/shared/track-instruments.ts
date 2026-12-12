@@ -1,14 +1,22 @@
-import type { TrackId } from '@agent-music/contracts';
+import {
+  DEFAULT_SOUND_CONFIG,
+  getSoundPreset,
+  type TrackId,
+} from '@agent-music/contracts';
+
+function instrument(id: TrackId, channel: number) {
+  const { label, program } = getSoundPreset(
+    DEFAULT_SOUND_CONFIG.tracks[id].presetId,
+  );
+  return { channel, program, label };
+}
 
 // MIDI bytes are zero-based. Channel 9 selects the GM percussion bank, not piano.
 export const trackInstruments = {
-  'track.drums': { channel: 9, program: 0, label: 'Standard Kit' },
-  'track.bass': { channel: 0, program: 33, label: 'Fingered Bass' },
-  'track.guitar': { channel: 1, program: 27, label: 'Clean Guitar' },
-  'track.keys': { channel: 2, program: 0, label: 'Grand Piano' },
-  'track.strings': { channel: 3, program: 48, label: 'String Ensemble' },
-  'track.winds': { channel: 4, program: 73, label: 'Flute' },
-} as const satisfies Record<
-  TrackId,
-  { channel: number; program: number; label: string }
->;
+  'track.drums': instrument('track.drums', 9),
+  'track.bass': instrument('track.bass', 0),
+  'track.guitar': instrument('track.guitar', 1),
+  'track.keys': instrument('track.keys', 2),
+  'track.strings': instrument('track.strings', 3),
+  'track.winds': instrument('track.winds', 4),
+} as const;

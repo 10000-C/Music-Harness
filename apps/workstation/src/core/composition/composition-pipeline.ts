@@ -1,5 +1,7 @@
 import {
   TRACK_IDS,
+  DEFAULT_SOUND_CONFIG,
+  type SoundConfig,
   type PlaybackCompilation,
   type TimelineViewModel,
 } from '@agent-music/contracts';
@@ -19,12 +21,16 @@ export interface CompositionCompilation extends CanonicalAbcCompilation {
   readonly timelineViewModel: TimelineViewModel;
 }
 
-export const compileComposition = (source: string): CompositionCompilation => {
+export const compileComposition = (
+  source: string,
+  soundConfig: SoundConfig = DEFAULT_SOUND_CONFIG,
+): CompositionCompilation => {
   const canonical = compileCanonicalAbc(source);
   return {
     ...canonical,
     playback: {
-      midiDocument: createStandardMidiDocument(canonical),
+      soundConfig,
+      midiDocument: createStandardMidiDocument(canonical, soundConfig),
       totalTicks: canonical.totalTicks,
       trackIds: TRACK_IDS,
       meterMap: canonical.meterMap,

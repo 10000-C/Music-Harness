@@ -1,4 +1,4 @@
-import type { TaskScope } from '@agent-music/contracts';
+import type { SoundConfig, TaskScope } from '@agent-music/contracts';
 
 import {
   canonicalizeExternalAbc,
@@ -45,12 +45,18 @@ export class CompositionPipeline {
     return { canonicalAbc, changed: source !== canonicalAbc };
   }
 
-  public compileCanonical(source: string): CompositionCompilation {
-    return compileComposition(source);
+  public compileCanonical(
+    source: string,
+    soundConfig?: SoundConfig,
+  ): CompositionCompilation {
+    return compileComposition(source, soundConfig);
   }
 
-  public compileFinalCanonical(source: string): CompositionCompilation {
-    const compilation = this.compileCanonical(source);
+  public compileFinalCanonical(
+    source: string,
+    soundConfig?: SoundConfig,
+  ): CompositionCompilation {
+    const compilation = this.compileCanonical(source, soundConfig);
     const validation = this.validateFinalMeterConsistency(source);
     const issue = validation.issues[0];
     if (!validation.valid && issue !== undefined) {

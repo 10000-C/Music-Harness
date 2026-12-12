@@ -121,7 +121,10 @@ export const updateMusicalProperties = (
     );
   }
 
-  const next = compileComposition(canonicalizeExternalAbc(editedSource));
+  const next = compileComposition(
+    canonicalizeExternalAbc(editedSource),
+    compilation.playback.soundConfig,
+  );
   if (eventFingerprint(next) !== eventFingerprint(compilation)) {
     return failCompositionValidation(
       'SCOPE_OUTSIDE_CHANGED',

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   TRACK_IDS,
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
   isPlaybackCompilation,
   isTimelineViewModel,
 } from '@agent-music/contracts';
@@ -70,7 +72,7 @@ describe('Composition Pipeline derived outputs', () => {
     ] as const;
     expect(midi.tracks.slice(1)).toHaveLength(expected.length);
     expected.forEach(([channel, programNumber], index) => {
-      expect(midi.tracks[index + 1]?.slice(1, 5)).toMatchObject([
+      expect(midi.tracks[index + 1]?.slice(1, 8)).toMatchObject([
         {
           type: 'controller',
           channel,
@@ -86,9 +88,57 @@ describe('Composition Pipeline derived outputs', () => {
           deltaTime: 0,
         },
         { type: 'programChange', channel, programNumber, deltaTime: 0 },
+        {
+          type: 'controller',
+          channel,
+          controllerType: 7,
+          value: 100,
+          deltaTime: 0,
+        },
+        {
+          type: 'controller',
+          channel,
+          controllerType: 74,
+          value: 64,
+          deltaTime: 0,
+        },
+        {
+          type: 'controller',
+          channel,
+          controllerType: 10,
+          value: 64,
+          deltaTime: 0,
+        },
         { type: 'noteOn', channel, noteNumber: 60, deltaTime: 0 },
       ]);
     });
+  });
+
+  it('changes only the selected MIDI program and controls without altering notes', () => {
+    const abc = canonicalizeExternalAbc(composition('C D E F |'));
+    const config = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.guitar', {
+      presetId: 'nylon-guitar',
+      volume: 80,
+      brightness: 42,
+      pan: 22,
+    });
+    const before = compileComposition(abc);
+    const after = compileComposition(abc, config);
+    expect(after.canonicalAbc).toBe(before.canonicalAbc);
+    expect(after.playback.soundConfig).toEqual(config);
+    expect(after.playback.midiDocument.tracks).toEqual(
+      before.playback.midiDocument.tracks,
+    );
+    const { tracks } = parseMidi(after.playback.midiDocument.fileBytes);
+    const original = parseMidi(before.playback.midiDocument.fileBytes).tracks;
+    for (const [index, track] of tracks.entries())
+      if (index !== 3) expect(track).toEqual(original[index]);
+    expect(tracks[3]?.slice(3, 7)).toMatchObject([
+      { programNumber: 24 },
+      { controllerType: 7, value: 80 },
+      { controllerType: 74, value: 42 },
+      { controllerType: 10, value: 22 },
+    ]);
   });
 
   it('builds openDAW-independent timeline clips and preserves trailing rests', () => {
