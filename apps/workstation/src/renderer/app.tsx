@@ -678,6 +678,9 @@ const DemoApp = () => {
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
       </a>
+      <div className="window-titlebar" aria-hidden="true">
+        <span className="window-titlebar__label">MUSE · {projectName}</span>
+      </div>
       <ProjectSidebar
         activeView={activeView}
         projectName={projectName}
@@ -787,6 +790,9 @@ const DemoApp = () => {
               }}
               onToggleSolo={(trackId) => {
                 toggleSetValue(setSoloTrackIds, trackId);
+              }}
+              onSeek={(tick) => {
+                store.dispatch({ type: 'ui/playbackTickChanged', tick });
               }}
             />
             {!candidateReady && (
@@ -1501,6 +1507,11 @@ const LiveProjectWorkspace = () => {
       <a className="skip-link" href="#workspace-main">
         Skip to workspace
       </a>
+      <div className="window-titlebar" aria-hidden="true">
+        <span className="window-titlebar__label">
+          {project === null ? 'MUSE Workstation' : `MUSE · ${projectName}`}
+        </span>
+      </div>
       <ProjectSidebar
         activeView={activeView}
         projectName={projectName}
@@ -1543,6 +1554,28 @@ const LiveProjectWorkspace = () => {
           onExport={() => {
             setActiveView('export');
           }}
+          projectActions={
+            project === null
+              ? undefined
+              : {
+                  disabled: busy || !coreReady,
+                  onSaveAs: () => {
+                    void selectAndDispatch('saveAs');
+                  },
+                  onRecoverCurrent: () => {
+                    void dispatch({
+                      type: 'project.recoverCurrent',
+                      requestId: liveRequestId('recover'),
+                    });
+                  },
+                  onCloseProject: () => {
+                    void dispatch({
+                      type: 'project.close',
+                      requestId: liveRequestId('close'),
+                    });
+                  },
+                }
+          }
           transport={{
             playing: playback?.transport === 'playing',
             playDisabled: !playable,
@@ -1777,43 +1810,22 @@ const LiveProjectWorkspace = () => {
                     onReject={() => void resolveCandidate('reject')}
                   />
                 ) : null}
-                <section className="utility-view" aria-label="Project controls">
-                  <h2>{projectName}</h2>
-                  <p>{message}</p>
-                  <div className="project-header__actions">
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() => void selectAndDispatch('saveAs')}
-                    >
-                      Save As
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() =>
-                        void dispatch({
-                          type: 'project.recoverCurrent',
-                          requestId: liveRequestId('recover'),
-                        })
-                      }
-                    >
-                      Recover Current
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !coreReady}
-                      onClick={() =>
-                        void dispatch({
-                          type: 'project.close',
-                          requestId: liveRequestId('close'),
-                        })
-                      }
-                    >
-                      Close project
-                    </button>
-                  </div>
-                </section>
+                {message !== 'Ready.' &&
+                  message !== 'Current is clean and ready.' &&
+                  message !== 'Current is loaded for playback.' && (
+                    <div className="workspace-toast" role="status">
+                      <span>{message}</span>
+                      <button
+                        type="button"
+                        aria-label="Dismiss notification"
+                        onClick={() => {
+                          setMessage('Ready.');
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                 {timeline !== null && playback !== null ? (
                   <>
                     <ArrangementMap
@@ -1835,6 +1847,12 @@ const LiveProjectWorkspace = () => {
                           type: 'setSolo',
                           trackId,
                           solo: !soloTrackIds.has(trackId),
+                        })
+                      }
+                      onSeek={(tick) =>
+                        void sendPlayback({
+                          type: 'seek',
+                          tick,
                         })
                       }
                     />
@@ -1860,7 +1878,7 @@ const LiveProjectWorkspace = () => {
                   </>
                 ) : (
                   <section
-                    className="utility-view"
+                    className="utility-view utility-view--empty"
                     aria-label="Timeline empty state"
                   >
                     <p>

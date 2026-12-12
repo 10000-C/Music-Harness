@@ -20,7 +20,7 @@ export const ToneConsole = ({
   onToggleMute,
   onToggleSolo,
 }: ToneConsoleProps) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const lastTrackIdRef = useRef(trackId);
 
   // Automatically reopen when user focuses a different track
@@ -33,11 +33,10 @@ export const ToneConsole = ({
 
   const track = trackPresentation[trackId];
   const instrument = trackInstruments[trackId];
-  const details = [
-    ['Instrument', instrument.label],
+  const techSpecs = [
     ['SoundFont', 'FluidR3 GM'],
-    ['MIDI channel', String(instrument.channel + 1)],
-    ['Program (0–127)', String(instrument.program)],
+    ['Channel', `Ch ${String(instrument.channel + 1)}`],
+    ['Program', `#${String(instrument.program)}`],
   ] as const;
 
   if (collapsed) {
@@ -46,29 +45,44 @@ export const ToneConsole = ({
         <button
           type="button"
           className="tone-console-dock__pill"
+          style={{ '--track-color': track.color } as React.CSSProperties}
           onClick={() => {
             setCollapsed(false);
           }}
           title="Expand sound character inspector"
         >
+          <span className="tone-console-dock__dot" aria-hidden="true" />
           <span className="tone-console-dock__icon">
-            <SlidersHorizontalIcon weight="bold" />
+            <SlidersHorizontalIcon size={13} weight="bold" />
           </span>
           <span className="tone-console-dock__title">
-            Sound character · <strong>{track.label}</strong>
+            <strong>{track.label}</strong>
+            <span className="tone-console-dock__sep" aria-hidden="true">
+              ·
+            </span>
+            <span>{instrument.label}</span>
           </span>
-          <span className="tone-console-dock__badge">Show</span>
+          <span className="tone-console-dock__badge">Inspect</span>
         </button>
       </aside>
     );
   }
 
   return (
-    <section className="tone-console" aria-labelledby="tone-console-title">
+    <section
+      className="tone-console"
+      style={{ '--track-color': track.color } as React.CSSProperties}
+      aria-labelledby="tone-console-title"
+    >
       <header className="tone-console__header">
-        <span>
-          <h2 id="tone-console-title">Sound character · {track.label}</h2>
-          <p>General MIDI · default track preset</p>
+        <span className="tone-console__heading">
+          <span className="tone-console__swatch" aria-hidden="true" />
+          <div>
+            <h2 id="tone-console-title">
+              {track.label} · {instrument.label}
+            </h2>
+            <p>Track sound profile</p>
+          </div>
         </span>
         <div
           className="tone-console__actions"
@@ -101,19 +115,25 @@ export const ToneConsole = ({
               setCollapsed(true);
             }}
             aria-label="Close sound character inspector"
-            title="Close inspector"
+            title="Collapse inspector"
           >
             <XIcon weight="bold" />
           </button>
         </div>
       </header>
       <div className="tone-console__profile">
-        {details.map(([label, value]) => (
-          <article key={label}>
-            <span>{label}</span>
-            <strong title={value}>{value}</strong>
-          </article>
-        ))}
+        <article className="tone-console__primary-spec">
+          <span>Instrument</span>
+          <strong title={instrument.label}>{instrument.label}</strong>
+        </article>
+        <div className="tone-console__tech-specs">
+          {techSpecs.map(([label, value]) => (
+            <article key={label}>
+              <span>{label}</span>
+              <strong title={value}>{value}</strong>
+            </article>
+          ))}
+        </div>
       </div>
     </section>
   );

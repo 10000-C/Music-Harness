@@ -49,30 +49,26 @@ export const LiveAgentPanel = ({
   const sessions = state?.sessions ?? [];
   const activity = state?.toolActivity ?? [];
   const usingTools = activity.some((call) => call.status === 'running');
+  const activeSessionIndex =
+    activeSession === null
+      ? -1
+      : sessions.findIndex((s) => s.sessionId === activeSession.sessionId);
+  const sessionSubtitle =
+    activeSession === null
+      ? 'Creative collaborator'
+      : activeSessionIndex >= 0
+        ? `Session ${String(activeSessionIndex + 1)}`
+        : 'Active session';
 
   return (
     <aside className="agent-panel" aria-label="Music Harness Agent studio chat">
       <header className="agent-chat__header">
         <span className="agent-chat__avatar" aria-hidden="true">
-          <img
-            src={logoImg}
-            alt=""
-            style={{
-              width: '22px',
-              height: '22px',
-              transform: 'scale(2.2)',
-              objectFit: 'contain',
-              filter: 'invert(1)',
-            }}
-          />
+          <img src={logoImg} alt="" className="agent-chat__logo" />
         </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2>Music Harness</h2>
-          <small>
-            {activeSession !== null
-              ? `Session · ${activeSession.sessionId.slice(0, 8)}`
-              : 'Creative collaborator'}
-          </small>
+        <div className="agent-chat__title">
+          <h2>MUSE Agent</h2>
+          <small title={activeSession?.sessionId}>{sessionSubtitle}</small>
         </div>
         {projectOpen && sessions.length > 1 && (
           <select
@@ -86,9 +82,9 @@ export const LiveAgentPanel = ({
             }}
             aria-label="Switch conversation session"
           >
-            {sessions.map((s) => (
+            {sessions.map((s, index) => (
               <option key={s.sessionId} value={s.sessionId}>
-                {s.sessionId.slice(0, 8)}
+                Session {index + 1}
               </option>
             ))}
           </select>

@@ -1,9 +1,15 @@
+import { useCallback, useRef, useState } from 'react';
 import type {
   RendererTimelineViewModel,
   Tick,
   TrackId,
 } from '../b-contracts/index.js';
-import { createBarBoundaryLabels } from './timeline/timeline-labels.js';
+import {
+  createBarBoundaryLabels,
+  ticksPerBar,
+  timelineBarCount,
+} from './timeline/timeline-labels.js';
+import { ClipMusicPreview } from './timeline/clip-music-preview.js';
 import { trackPresentation } from './timeline/track-palette.js';
 
 interface ArrangementMapProps {
@@ -16,9 +22,47 @@ interface ArrangementMapProps {
   readonly onFocusTrack: (trackId: TrackId) => void;
   readonly onToggleMute: (trackId: TrackId) => void;
   readonly onToggleSolo: (trackId: TrackId) => void;
+  readonly onSeek?: ((tick: Tick) => void) | undefined;
 }
 
+const SEEK_THROTTLE_MS = 50;
+
 const percent = (value: number): string => `${String(value)}%`;
+
+/** Converts a pointer X coordinate inside the timeline plot into a clamped musical tick. */
+export const tickFromTimelinePointer = (
+  clientX: number,
+  rectLeft: number,
+  rectWidth: number,
+  totalTicks: Tick,
+): Tick => {
+  if (rectWidth <= 0 || totalTicks <= 0) return 0 as Tick;
+  const ratio = Math.min(1, Math.max(0, (clientX - rectLeft) / rectWidth));
+  return Math.round(ratio * totalTicks) as Tick;
+};
+
+/** Formats a tick position as a musical "Bar X · Beat Y" readout. */
+export const barBeatLabelAtTick = (
+  timeline: RendererTimelineViewModel,
+  tick: Tick,
+): string => {
+  const perBar = ticksPerBar(timeline);
+  const meter = timeline.meterMap[0];
+  const beatTicks =
+    meter === undefined
+      ? timeline.ticksPerQuarter
+      : timeline.ticksPerQuarter * (4 / meter.denominator);
+  const clamped = Math.min(timeline.totalTicks, Math.max(0, tick));
+  const barIndex = Math.floor(clamped / perBar);
+  const offsetInBar = clamped - barIndex * perBar;
+  const beatIndex = Math.floor(offsetInBar / Math.max(1, beatTicks));
+  return `Bar ${String(barIndex + 1)} · ${String(beatIndex + 1)}`;
+};
+
+const timelineLeftExpression = (ratio: number): string =>
+  ratio === 0
+    ? 'var(--arrangement-header-width, 192px)'
+    : `calc(var(--arrangement-header-width, 192px) + (100% - var(--arrangement-header-width, 192px) - var(--arrangement-right-pad, 16px)) * ${String(ratio)})`;
 
 export const ArrangementMap = ({
   timeline,
@@ -30,25 +74,166 @@ export const ArrangementMap = ({
   onFocusTrack,
   onToggleMute,
   onToggleSolo,
+  onSeek,
 }: ArrangementMapProps) => {
+  const rulerTrackRef = useRef<HTMLDivElement>(null);
+  const scrubbingRef = useRef(false);
+  const lastSeekTimeRef = useRef(0);
+  const lastSentTickRef = useRef<Tick | null>(null);
+  const [scrubTick, setScrubTick] = useState<Tick | null>(null);
+  const [hoverTick, setHoverTick] = useState<Tick | null>(null);
+
+  const canSeek =
+    onSeek !== undefined && timeline !== null && timeline.totalTicks > 0;
+
+  const resolveTickFromClientX = useCallback(
+    (clientX: number): Tick | null => {
+      if (timeline === null || timeline.totalTicks <= 0) return null;
+      const rect = rulerTrackRef.current?.getBoundingClientRect();
+      if (rect === undefined || rect.width <= 0) return null;
+      return tickFromTimelinePointer(
+        clientX,
+        rect.left,
+        rect.width,
+        timeline.totalTicks,
+      );
+    },
+    [timeline],
+  );
+
+  const emitSeek = useCallback(
+    (tick: Tick, force: boolean) => {
+      if (onSeek === undefined) return;
+      const now = performance.now();
+      if (
+        !force &&
+        (now - lastSeekTimeRef.current < SEEK_THROTTLE_MS ||
+          lastSentTickRef.current === tick)
+      ) {
+        return;
+      }
+      lastSeekTimeRef.current = now;
+      lastSentTickRef.current = tick;
+      onSeek(tick);
+    },
+    [onSeek],
+  );
+
+  const handleScrubStart = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (!canSeek || event.button !== 0) return;
+      const tick = resolveTickFromClientX(event.clientX);
+      if (tick === null) return;
+      event.preventDefault();
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events in tests may not register an active pointer.
+      }
+      scrubbingRef.current = true;
+      setScrubTick(tick);
+      setHoverTick(null);
+      emitSeek(tick, true);
+    },
+    [canSeek, emitSeek, resolveTickFromClientX],
+  );
+
+  const handleScrubMove = useCallback(
+    (event: React.PointerEvent<HTMLElement>) => {
+      if (!canSeek) return;
+      const tick = resolveTickFromClientX(event.clientX);
+      if (tick === null) return;
+      if (scrubbingRef.current) {
+        setScrubTick(tick);
+        emitSeek(tick, false);
+      } else {
+        setHoverTick(tick);
+      }
+    },
+    [canSeek, emitSeek, resolveTickFromClientX],
+  );
+
+  const finishScrub = useCallback(
+    (
+      event: React.PointerEvent<HTMLElement>,
+      commitPointerPosition: boolean,
+    ) => {
+      if (!scrubbingRef.current) return;
+      scrubbingRef.current = false;
+      if (commitPointerPosition) {
+        const tick = resolveTickFromClientX(event.clientX);
+        if (tick !== null && tick !== lastSentTickRef.current) {
+          emitSeek(tick, true);
+        }
+      }
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore if capture was already released.
+      }
+      setScrubTick(null);
+    },
+    [emitSeek, resolveTickFromClientX],
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    if (!scrubbingRef.current) {
+      setHoverTick(null);
+    }
+  }, []);
+
+  const handleRulerKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (timeline === null || onSeek === undefined || timeline.totalTicks <= 0)
+        return;
+      const current = scrubTick ?? playbackTick;
+      const step = event.shiftKey
+        ? ticksPerBar(timeline)
+        : timeline.ticksPerQuarter;
+      let nextTick: number | null = null;
+      if (event.key === 'ArrowRight') nextTick = current + step;
+      else if (event.key === 'ArrowLeft') nextTick = current - step;
+      else if (event.key === 'Home') nextTick = 0;
+      else if (event.key === 'End') nextTick = timeline.totalTicks;
+      if (nextTick === null) return;
+      event.preventDefault();
+      const clamped = Math.min(
+        timeline.totalTicks,
+        Math.max(0, Math.round(nextTick)),
+      ) as Tick;
+      emitSeek(clamped, true);
+    },
+    [emitSeek, onSeek, playbackTick, scrubTick, timeline],
+  );
+
   if (timeline === null) return null;
 
   const bars = createBarBoundaryLabels(timeline, undefined, 9);
-  const playhead = Math.min(
-    Math.max(0, (playbackTick / timeline.totalTicks) * 100),
-    100,
+  const totalBars = timelineBarCount(timeline);
+  const displayTick = scrubTick ?? playbackTick;
+  const isScrubbing = scrubTick !== null;
+  const playheadRatio =
+    timeline.totalTicks > 0
+      ? Math.min(Math.max(0, displayTick / timeline.totalTicks), 1)
+      : 0;
+  const hoverRatio =
+    hoverTick !== null && timeline.totalTicks > 0
+      ? Math.min(Math.max(0, hoverTick / timeline.totalTicks), 1)
+      : null;
+  const playheadStyleLeft = timelineLeftExpression(playheadRatio);
+  const activePositionLabel = barBeatLabelAtTick(
+    timeline,
+    hoverTick ?? displayTick,
   );
-  const TRACK_HEADER_WIDTH_PX = 164;
-  const TRACK_HEADER_WIDTH_CSS = `${String(TRACK_HEADER_WIDTH_PX)}px`;
-  const playheadStyleLeft =
-    playhead === 0
-      ? TRACK_HEADER_WIDTH_CSS
-      : `calc(${TRACK_HEADER_WIDTH_CSS} + (100% - ${TRACK_HEADER_WIDTH_CSS}) * ${String(playhead / 100)})`;
 
   return (
     <section
       className="arrangement-map"
       data-review-mode={reviewMode || undefined}
+      data-scrubbing={isScrubbing || undefined}
+      data-seekable={canSeek || undefined}
       aria-labelledby="arrangement-map-title"
     >
       <header
@@ -60,33 +245,53 @@ export const ArrangementMap = ({
         <h2
           id="arrangement-map-title"
           className={reviewMode ? 'candidate-stage__sr-only' : undefined}
-          style={
-            reviewMode
-              ? {
-                  position: 'absolute',
-                  width: 1,
-                  height: 1,
-                  padding: 0,
-                  margin: -1,
-                  overflow: 'hidden',
-                  clip: 'rect(0, 0, 0, 0)',
-                  whiteSpace: 'nowrap',
-                  border: 0,
-                }
-              : undefined
-          }
         >
           {reviewMode ? 'Candidate review' : 'Arrangement'}
         </h2>
         {!reviewMode && (
-          <p>
-            A listening map of the complete arrangement — not a MIDI editor.
-          </p>
+          <div className="arrangement-map__meta">
+            <span
+              className="arrangement-map__position"
+              data-active={isScrubbing || hoverTick !== null || undefined}
+            >
+              {activePositionLabel}
+            </span>
+            <span className="arrangement-map__length">
+              {totalBars} {totalBars === 1 ? 'bar' : 'bars'}
+            </span>
+          </div>
         )}
       </header>
-      <div className="arrangement-map__ruler" aria-hidden="true">
-        <span />
-        <div>
+      <div className="arrangement-map__ruler">
+        <span className="arrangement-map__ruler-label" aria-hidden="true">
+          Tracks
+        </span>
+        <div
+          ref={rulerTrackRef}
+          className="arrangement-map__ruler-track"
+          role={canSeek ? 'slider' : undefined}
+          tabIndex={canSeek ? 0 : undefined}
+          aria-label={canSeek ? 'Playback position' : undefined}
+          aria-valuemin={canSeek ? 0 : undefined}
+          aria-valuemax={canSeek ? timeline.totalTicks : undefined}
+          aria-valuenow={canSeek ? displayTick : undefined}
+          aria-valuetext={
+            canSeek ? barBeatLabelAtTick(timeline, displayTick) : undefined
+          }
+          onPointerDown={handleScrubStart}
+          onPointerMove={handleScrubMove}
+          onPointerUp={(event) => {
+            finishScrub(event, true);
+          }}
+          onPointerCancel={(event) => {
+            finishScrub(event, false);
+          }}
+          onLostPointerCapture={(event) => {
+            finishScrub(event, false);
+          }}
+          onPointerLeave={handlePointerLeave}
+          onKeyDown={handleRulerKeyDown}
+        >
           {bars.map(({ bar, tick }) => (
             <small
               key={tick}
@@ -98,13 +303,35 @@ export const ArrangementMap = ({
         </div>
       </div>
       <div className="arrangement-map__tracks">
+        {hoverRatio !== null && !isScrubbing && (
+          <div
+            className="arrangement-map__hover-line"
+            style={{ left: timelineLeftExpression(hoverRatio) }}
+            aria-hidden="true"
+          />
+        )}
         <div
           className="arrangement-map__playhead"
-          style={{
-            left: playheadStyleLeft,
-          }}
+          style={{ left: playheadStyleLeft }}
           aria-hidden="true"
-        />
+        >
+          {canSeek && (
+            <span
+              className="arrangement-map__playhead-handle"
+              onPointerDown={handleScrubStart}
+              onPointerMove={handleScrubMove}
+              onPointerUp={(event) => {
+                finishScrub(event, true);
+              }}
+              onPointerCancel={(event) => {
+                finishScrub(event, false);
+              }}
+              onLostPointerCapture={(event) => {
+                finishScrub(event, false);
+              }}
+            />
+          )}
+        </div>
         {timeline.tracks.map((track) => {
           const presentation = trackPresentation[track.trackId];
           const muted = mutedTrackIds.has(track.trackId);
@@ -158,7 +385,21 @@ export const ArrangementMap = ({
                   S
                 </button>
               </div>
-              <div className="arrangement-map__clips">
+              <div
+                className="arrangement-map__clips"
+                onPointerDown={handleScrubStart}
+                onPointerMove={handleScrubMove}
+                onPointerUp={(event) => {
+                  finishScrub(event, true);
+                }}
+                onPointerCancel={(event) => {
+                  finishScrub(event, false);
+                }}
+                onLostPointerCapture={(event) => {
+                  finishScrub(event, false);
+                }}
+                onPointerLeave={handlePointerLeave}
+              >
                 {track.clips.map((clip, index) => {
                   const isCandidate =
                     reviewMode &&
@@ -184,7 +425,17 @@ export const ArrangementMap = ({
                       }
                       title={`${presentation.label}: ${clip.label}`}
                     >
-                      <span>{clip.label}</span>
+                      <span className="arrangement-map__clip-header">
+                        <span className="arrangement-map__clip-label">
+                          {clip.label}
+                        </span>
+                        {clip.noteMarkers.length > 0 && (
+                          <span className="arrangement-map__clip-count">
+                            {clip.noteMarkers.length}
+                          </span>
+                        )}
+                      </span>
+                      <ClipMusicPreview clip={clip} />
                     </span>
                   );
                 })}

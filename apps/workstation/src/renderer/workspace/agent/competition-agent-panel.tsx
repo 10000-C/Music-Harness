@@ -28,20 +28,10 @@ export const CompetitionAgentPanel = ({
     <aside className="agent-panel" aria-label="Music Harness Agent chat">
       <header className="agent-chat__header">
         <span className="agent-chat__avatar" aria-hidden="true">
-          <img
-            src={logoImg}
-            alt=""
-            style={{
-              width: '22px',
-              height: '22px',
-              transform: 'scale(2.2)',
-              objectFit: 'contain',
-              filter: 'invert(1)',
-            }}
-          />
+          <img src={logoImg} alt="" className="agent-chat__logo" />
         </span>
-        <span>
-          <h2>Music Harness</h2>
+        <span className="agent-chat__title">
+          <h2>MUSE Agent</h2>
           <small>Creative collaborator</small>
         </span>
       </header>
