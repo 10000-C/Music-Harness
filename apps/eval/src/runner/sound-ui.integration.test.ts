@@ -112,6 +112,28 @@ it('previews an empty track, stages and compares sound-only edits and continues 
       .toBe(true);
     await slider('Volume').press('ArrowLeft');
     expect(await slider('Volume').inputValue()).toBe('99');
+    await driver.app.evaluate(({ dialog, BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (!window) throw new Error('Missing studio window');
+      Object.defineProperty(dialog, 'showMessageBoxSync', {
+        configurable: true,
+        value: () => {
+          window.setTitle('Keep sound draft');
+          return 0;
+        },
+      });
+      window.close();
+    });
+    await expect
+      .poll(
+        () =>
+          driver.app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()[0]?.getTitle(),
+          ),
+        { timeout: 5000 },
+      )
+      .toBe('Keep sound draft');
+    expect(await slider('Volume').inputValue()).toBe('99');
     await button('Undo draft').click();
     expect(await slider('Volume').inputValue()).toBe('100');
     await button('Choose preset: Clean Guitar').waitFor();

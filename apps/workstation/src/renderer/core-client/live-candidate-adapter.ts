@@ -134,7 +134,7 @@ export const reduceLiveCandidateState = (
       case 'candidate.failed':
         next = {
           ...next,
-          status: 'failed',
+          status: next.candidate?.state === 'ready' ? 'ready' : 'failed',
           error: { code: event.code, message: event.message },
         };
         break;

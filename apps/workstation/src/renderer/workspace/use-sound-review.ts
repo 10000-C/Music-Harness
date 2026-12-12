@@ -206,8 +206,7 @@ export function useSoundReview({
   useEffect(() => {
     if (!draft && !saving) return;
     const guard = (event: BeforeUnloadEvent) => {
-      if (saving || !window.confirm('Discard unsaved sound changes and close?'))
-        event.preventDefault();
+      event.preventDefault();
     };
     window.addEventListener('beforeunload', guard);
     return () => {
@@ -299,6 +298,7 @@ export function useSoundReview({
         : [],
     notice:
       error ||
+      (candidate?.error?.message ?? '') ||
       current.error ||
       staged.error ||
       (stale && !saving
@@ -309,6 +309,7 @@ export function useSoundReview({
     controls: {
       sound,
       disabled: locked,
+      stale,
       editingCandidate,
       saving,
       dirty: !!draft,

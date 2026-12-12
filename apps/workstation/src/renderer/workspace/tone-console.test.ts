@@ -72,6 +72,12 @@ describe('ToneConsole', () => {
     expect(html).toContain('type="button">Undo draft</button>');
   });
 
+  it('allows only a local undo when another writer superseded the draft', () => {
+    const html = render({ disabled: true, stale: true, dirty: true });
+    expect(html).toContain('type="button">Undo draft</button>');
+    expect(html).toContain('disabled="">Save as candidate</button>');
+  });
+
   it.each([{ disabled: true }, { saving: true }])(
     'locks edits, not monitoring, when %o',
     (state) => {
