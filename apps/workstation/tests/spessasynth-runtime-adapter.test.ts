@@ -32,6 +32,7 @@ interface SynthState {
   readonly programChanges: [number, number][];
   readonly controllerChanges: [number, number, number][];
   readonly connected: AudioNode[];
+  readonly paths: Map<number, AudioNode>;
   readonly destroyed: boolean;
 }
 
@@ -80,6 +81,13 @@ vi.mock('spessasynth_lib', () => {
       this.connected.push(output);
     }
 
+    readonly paths = new Map<number, AudioNode>();
+    connectChannel(node: AudioNode, channel: number) {
+      this.paths.set(channel, node);
+    }
+    disconnectChannel(node: AudioNode, channel: number) {
+      this.paths.delete(channel);
+    }
     readonly noteOns: [number, number, number][] = [];
     readonly noteOffs: [number, number][] = [];
     noteOn(channel: number, note: number, velocity: number): void {
@@ -154,6 +162,20 @@ class MockAudioContext {
   readonly audioWorklet = {
     addModule: vi.fn(async (): Promise<void> => undefined),
   };
+  createGain() {
+    return {
+      gain: { value: 1 },
+      connect: (target: AudioNode) => target,
+      disconnect: vi.fn(),
+    };
+  }
+  createBiquadFilter() {
+    return {
+      ...this.createGain(),
+      frequency: { value: 0, setTargetAtTime: vi.fn() },
+      Q: { value: 0, setTargetAtTime: vi.fn() },
+    };
+  }
   readonly close = vi.fn(async () => {
     this.state = 'closed';
   });
@@ -226,6 +248,41 @@ afterEach(() => {
 });
 
 describe('SpessaSynthRuntimeAdapter', () => {
+  it('routes only the selected track and preview channel, reuses nodes on control changes and restores direct sound', async () => {
+    const context = new MockAudioContext();
+    const adapter = createAdapter(context);
+    const original = await build(adapter, compilation());
+    await adapter.loadSnapshot(original);
+    const state = synthAt(0);
+    const track = 'track.guitar';
+    const sound = DEFAULT_SOUND_CONFIG.tracks[track];
+    const effect = { id: 'filter@1' } as const;
+    const edited = { ...sound, effects: [effect] };
+    adapter.previewSound(track, edited);
+    const input = state?.paths.get(1);
+    expect(input).toBeDefined();
+    expect(input).not.toBe(context.destination);
+    expect(state?.paths.size).toBe(1);
+    adapter.previewSound(track, {
+      ...sound,
+      effects: [{ ...effect, params: { cutoff: 1600 } }],
+    });
+    expect(state?.paths.get(1)).toBe(input);
+    await adapter.auditionSound(track, edited);
+    expect(state?.paths.size).toBe(2);
+    adapter.stopAudition();
+    expect(state?.paths.get(5)).toBe(context.destination);
+    adapter.previewSound(track, {
+      ...sound,
+      effects: [{ ...effect, bypass: true }],
+    });
+    expect(state?.paths.get(1)).toBe(context.destination);
+    adapter.previewSound(track, edited);
+    await adapter.loadSnapshot(original);
+    expect(state?.paths.get(1)).toBe(context.destination);
+    await adapter.dispose();
+  });
+
   it('loads a one-bar silent Current with a finite duration without adding notes', async () => {
     const adapter = createAdapter();
     const empty = compileComposition(createInitialComposition()).playback;

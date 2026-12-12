@@ -1,3 +1,4 @@
+import { buildEffectGraph } from '../effects/effect-graph.js';
 import { Sequencer, WorkletSynthesizer } from 'spessasynth_lib';
 import {
   MIDIControllers,
@@ -52,6 +53,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
   readonly #context: AudioContext;
   readonly #ownsContext: boolean;
   readonly #channels = new Map<TrackId, number>();
+  readonly #racks = new Map<number, ReturnType<typeof buildEffectGraph>>();
   readonly #previews = new Map<TrackId, TrackSound>();
   #audition: Audition | null = null;
   readonly #mutedTrackIds = new Set<TrackId>();
@@ -99,6 +101,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     if (seq === null) throw new Error('Sequencer unavailable.');
     this.stopAudition();
     seq.pause();
+    this.#clearEffects();
     for (const channel of this.#channels.values()) {
       this.#unlockSound(channel);
       this.#synth?.midiChannels[channel]?.setSystemParameter('isMuted', false);
@@ -127,12 +130,14 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     this.#assertLive();
     this.stopAudition();
     this.#sequencer?.pause();
+    this.#clearEffects();
     await Promise.resolve();
   }
   async stop(): Promise<void> {
     this.#assertLive();
     this.stopAudition();
     this.#sequencer?.pause();
+    this.#clearEffects();
     this.#synth?.stopAll(true);
     if (this.#activeCompilation) this.#seekSeconds(0);
     await Promise.resolve();
@@ -180,6 +185,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     if (preview) this.#previews.set(trackId, sound);
     else this.#previews.delete(trackId);
     this.#applySound(channel, sound, preview, preview ? previous : undefined);
+    this.#applyEffectiveMutes();
 
     const audition = this.#audition;
     if (audition?.trackId === trackId) {
@@ -228,7 +234,12 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
         ),
       );
     });
-    timers.push(window.setTimeout(() => this.stopAudition(), 1000));
+    timers.push(
+      window.setTimeout(
+        () => this.stopAudition(),
+        sound.effects?.some((e) => !e.bypass) ? 8000 : 1000,
+      ),
+    );
   }
 
   stopAudition(): boolean {
@@ -237,6 +248,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     this.#audition = null;
     for (const timer of timers) window.clearTimeout(timer);
     this.#synth?.controllerChange(channel, MIDIControllers.allSoundOff, 0);
+    this.#releaseEffects(channel);
     return true;
   }
 
@@ -294,6 +306,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     this.#listeners.clear();
     this.stopAudition();
     this.#sequencer?.pause();
+    this.#clearEffects();
     this.#synth?.stopAll(true);
     this.#synth?.destroy();
     this.#sequencer = null;
@@ -307,6 +320,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
 
   #seekSeconds(seconds: number): void {
     this.stopAudition();
+    this.#clearEffects();
     if (this.#sequencer) this.#sequencer.currentTime = seconds;
     this.#restoreSounds();
   }
@@ -325,6 +339,41 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
         preview !== undefined,
       );
     }
+    this.#applyEffectiveMutes();
+  }
+
+  #clearEffects(): void {
+    for (const channel of this.#racks.keys()) this.#releaseEffects(channel);
+  }
+
+  #releaseEffects(channel: number): void {
+    const rack = this.#racks.get(channel);
+    if (!rack) return;
+    this.#synth?.disconnectChannel(rack.input, channel);
+    rack.dispose();
+    this.#racks.delete(channel);
+    this.#synth?.connectChannel(
+      this.#options.output ?? this.#context.destination,
+      channel,
+    );
+  }
+
+  #routeEffects(
+    synth: WorkletSynthesizer,
+    channel: number,
+    { effects = [] }: TrackSound,
+  ): void {
+    const current = this.#racks.get(channel);
+    if (current?.update(effects)) return;
+    this.#releaseEffects(channel);
+    if (!effects.some((effect) => !effect.bypass)) return;
+    const rack = buildEffectGraph(this.#context, effects);
+    const output = this.#options.output ?? this.#context.destination;
+    // Replace the direct channel only. The shared SoundFont return remains connected once.
+    synth.disconnectChannel(output, channel);
+    synth.connectChannel(rack.input, channel);
+    rack.output.connect(output);
+    this.#racks.set(channel, rack);
   }
 
   #unlockSound(channel: number): void {
@@ -345,6 +394,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     const synth = this.#synth;
     const part = synth?.midiChannels[channel];
     if (!synth || !part) throw new Error('Synthesizer channel unavailable.');
+    this.#routeEffects(synth, channel, sound);
     if (previous?.presetId !== sound.presetId) {
       const preset = getSoundPreset(sound.presetId);
       part.setSystemParameter('presetLock', false);
@@ -420,6 +470,8 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
       const muted =
         this.#mutedTrackIds.has(trackId) ||
         (hasSolo && !this.#soloTrackIds.has(trackId));
+      const rack = this.#racks.get(channel);
+      if (rack) rack.output.gain.value = muted ? 0 : 1;
       this.#synth?.midiChannels[channel]?.setSystemParameter('isMuted', muted);
     }
   }
