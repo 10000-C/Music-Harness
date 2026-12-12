@@ -1,11 +1,16 @@
-import type {
-  CandidateId,
-  OperationId,
-  ProjectId,
-  ScopeExtensionRequestId,
-  TaskExecutionEnvelope,
-  TaskId,
-  TaskScope,
+import {
+  DEFAULT_SOUND_CONFIG,
+  SOUND_PRESETS,
+  patchTrackSound,
+  type CandidateId,
+  type OperationId,
+  type ProjectId,
+  type ScopeExtensionRequestId,
+  type TaskExecutionEnvelope,
+  type TaskId,
+  type TaskScope,
+  type TrackId,
+  type TrackSoundPatch,
 } from '@agent-music/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -68,6 +73,16 @@ const envelope: TaskExecutionEnvelope = {
 const makeHarness = () => {
   const getTaskContext = vi.fn().mockResolvedValue(taskContext);
   const getScopedComposition = vi.fn().mockResolvedValue({});
+  let sound = DEFAULT_SOUND_CONFIG;
+  const getTrackSound = vi.fn(({ trackId }: { trackId: TrackId }) =>
+    Promise.resolve(sound.tracks[trackId]),
+  );
+  const updateTrackSound = vi.fn(
+    ({ trackId, patch }: { trackId: TrackId; patch: TrackSoundPatch }) => {
+      sound = patchTrackSound(sound, trackId, patch);
+      return Promise.resolve(sound.tracks[trackId]);
+    },
+  );
   const requestScopeExtension = vi.fn().mockResolvedValue({
     operationId: scopeOperationId,
     taskId,
@@ -98,10 +113,10 @@ const makeHarness = () => {
   const scopeExtensionRequest = vi.fn().mockResolvedValue('approved');
 
   const agent: CandidateAgentPort = {
-    getTrackSound: vi.fn(),
-    updateTrackSound: vi.fn(),
     getTaskContext,
     getScopedComposition,
+    getTrackSound,
+    updateTrackSound,
     requestScopeExtension,
     applyScopedMusicChange,
     updateMusicalProperties,
@@ -136,6 +151,8 @@ const makeHarness = () => {
     mocks: {
       getTaskContext,
       getScopedComposition,
+      getTrackSound,
+      updateTrackSound,
       requestScopeExtension,
       applyScopedMusicChange,
       updateMusicalProperties,
@@ -151,9 +168,92 @@ const makeHarness = () => {
 };
 
 describe('MusicCoreToolHost operations', () => {
-  it('exposes exactly the ten P0 Agent tools', () => {
+  it('lists all presets or just compatible presets, recommended group first', async () => {
     const { host } = makeHarness();
     expect(host.listTools()).toEqual(P0_MCP_TOOL_NAMES);
+    await expect(host.call('listSoundOptions', {})).resolves.toEqual({
+      presets: SOUND_PRESETS,
+    });
+    await expect(
+      host.call('listSoundOptions', { trackId: 'track.drums' }),
+    ).resolves.toEqual({
+      presets: SOUND_PRESETS.filter((preset) => preset.drums),
+    });
+    await expect(
+      host.call('listSoundOptions', { trackId: 'track.guitar' }),
+    ).resolves.toEqual({
+      presets: [
+        ...SOUND_PRESETS.filter(({ group }) => group === 'track.guitar'),
+        ...SOUND_PRESETS.filter(
+          ({ group, drums }) => group !== 'track.guitar' && !drums,
+        ),
+      ],
+    });
+  });
+
+  it('binds sound-only authorization to the operation and passes it to the approved Task', async () => {
+    const { host, mocks } = makeHarness();
+    const plan = {
+      operationId: generationOperationId,
+      projectId,
+      summary:
+        'Switch the guitar to nylon strings and lower its volume by 20%.',
+      scope: { type: 'wholeProject', trackIds: ['track.guitar'] },
+      soundOnly: true,
+    };
+    const soundTask = {
+      ...taskContext,
+      scope: plan.scope,
+      allowedOperations: ['updateTrackSound', 'updateTrackMix'],
+    };
+    mocks.startTask.mockResolvedValue(soundTask);
+    await host.call('submitGenerationPlan', plan);
+    await expect(
+      host.call('getOperation', { operationId: generationOperationId }),
+    ).resolves.toMatchObject({
+      state: 'succeeded',
+      result: { task: soundTask },
+    });
+    await host.call('submitGenerationPlan', plan);
+    await expect(
+      host.call('submitGenerationPlan', { ...plan, soundOnly: false }),
+    ).rejects.toMatchObject({ code: 'OPERATION_ID_CONFLICT' });
+    expect(mocks.startTask).toHaveBeenCalledExactlyOnceWith({
+      projectId,
+      scope: plan.scope,
+      soundOnly: true,
+    });
+  });
+
+  it('sets absolute guitar controls without overwriting omitted settings or compounding retries', async () => {
+    const { host, mocks } = makeHarness();
+    const target = { envelope, trackId: 'track.guitar' };
+    await expect(host.call('getTrackSound', target)).resolves.toMatchObject({
+      volume: 100,
+    });
+    expect(mocks.getTrackSound).toHaveBeenCalledWith(target);
+    await host.call('updateTrackSound', {
+      ...target,
+      presetId: 'nylon-guitar',
+    });
+    await host.call('updateTrackSound', { ...target, brightness: 50 });
+    const mix = { ...target, volume: 80 };
+    await host.call('updateTrackMix', mix);
+    await expect(host.call('updateTrackMix', mix)).resolves.toEqual({
+      presetId: 'nylon-guitar',
+      brightness: 50,
+      volume: 80,
+      pan: 64,
+    });
+    expect(mocks.updateTrackSound).toHaveBeenLastCalledWith({
+      ...target,
+      patch: { volume: 80 },
+    });
+    await expect(
+      host.call('getTrackSound', { envelope, trackId: 'track.keys' }),
+    ).resolves.toEqual(DEFAULT_SOUND_CONFIG.tracks['track.keys']);
+    expect(mocks.applyScopedMusicChange).not.toHaveBeenCalled();
+    expect(mocks.resizeComposition).not.toHaveBeenCalled();
   });
 
   it('returns a generation-plan operation immediately and preserves its Task result for later recovery', async () => {
@@ -188,7 +288,10 @@ describe('MusicCoreToolHost operations', () => {
         result: { task: taskContext },
       });
     });
-    expect(mocks.startTask).toHaveBeenCalledTimes(1);
+    expect(mocks.startTask).toHaveBeenCalledExactlyOnceWith({
+      projectId,
+      scope,
+    });
 
     await expect(
       host.call('submitGenerationPlan', {
