@@ -80,6 +80,7 @@ test('launches the isolated desktop shell with fake services', async () => {
       bridge: [
         'chooseExportPath',
         'chooseProjectDirectory',
+        'codexAccount',
         'dispatchAgent',
         'dispatchCandidate',
         'dispatchOperation',

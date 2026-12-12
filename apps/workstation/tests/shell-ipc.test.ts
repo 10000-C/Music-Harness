@@ -32,7 +32,12 @@ import {
 
 const window = {
   isDestroyed: vi.fn(() => false),
-  webContents: { isDestroyed: vi.fn(() => false), send: vi.fn() },
+  webContents: {
+    isDestroyed: vi.fn(() => false),
+    send: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+  },
 };
 let snapshotListener: ((snapshot: unknown) => void) | undefined;
 let agentEventListener: ((event: unknown) => void) | undefined;
@@ -128,6 +133,7 @@ describe('shell Main IPC and dialogs', () => {
         channels.project,
         channels.projectSwitch,
         channels.restart,
+        channels.codexAccount,
         channels.settingsRead,
         channels.settingsWrite,
         channels.snapshot,
