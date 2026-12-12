@@ -38,12 +38,10 @@ export const ArrangementMap = ({
     Math.max(0, (playbackTick / timeline.totalTicks) * 100),
     100,
   );
-  const TRACK_HEADER_WIDTH_PX = 164;
-  const TRACK_HEADER_WIDTH_CSS = `${String(TRACK_HEADER_WIDTH_PX)}px`;
   const playheadStyleLeft =
     playhead === 0
-      ? TRACK_HEADER_WIDTH_CSS
-      : `calc(${TRACK_HEADER_WIDTH_CSS} + (100% - ${TRACK_HEADER_WIDTH_CSS}) * ${String(playhead / 100)})`;
+      ? 'var(--arrangement-header-width, 188px)'
+      : `calc(var(--arrangement-header-width, 188px) + (100% - var(--arrangement-header-width, 188px) - var(--arrangement-right-pad, 16px)) * ${String(playhead / 100)})`;
 
   return (
     <section
