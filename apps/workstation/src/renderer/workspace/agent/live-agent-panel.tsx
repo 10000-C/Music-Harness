@@ -1,9 +1,24 @@
+import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/PaperPlaneTilt';
 import { PlusIcon } from '@phosphor-icons/react/Plus';
 import logoImg from '../../logo.png';
 import { StopIcon } from '@phosphor-icons/react/Stop';
 import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
+
+const toolLabels: Readonly<Record<string, string>> = {
+  getTaskContext: 'Read edit scope',
+  getScopedComposition: 'Read arrangement',
+  submitGenerationPlan: 'Submit arrangement plan',
+  requestScopeExtension: 'Request a wider selection',
+  getOperation: 'Check task status',
+  cancelOperation: 'Cancel operation',
+  replaceScopedMusic: 'Edit selected music',
+  updateMusicalProperties: 'Update tempo and meter',
+  resizeComposition: 'Resize arrangement',
+  finishTask: 'Validate changes',
+};
 
 interface LiveAgentPanelProps {
   readonly state: LiveAgentState | null;
@@ -32,6 +47,8 @@ export const LiveAgentPanel = ({
   const error = state?.error ?? null;
   const activeSession = state?.activeSession ?? null;
   const sessions = state?.sessions ?? [];
+  const activity = state?.toolActivity ?? [];
+  const usingTools = activity.some((call) => call.status === 'running');
 
   return (
     <aside className="agent-panel" aria-label="Music Harness Agent studio chat">
@@ -90,57 +107,111 @@ export const LiveAgentPanel = ({
         )}
       </header>
 
-      <div className="agent-chat__messages" aria-live="polite">
-        {!projectOpen ? null : (
-          <>
-            {messages.length === 0 && streamingText.length === 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant">
-                <p>
-                  Tell me what you want to hear differently in your arrangement.
-                </p>
-              </article>
-            )}
-            {messages.map((message, index) => (
-              <article
-                key={index}
-                className={`agent-chat__message ${
-                  message.role === 'user'
-                    ? 'agent-chat__message--user'
-                    : 'agent-chat__message--assistant'
-                }`}
-              >
-                <p>{message.text}</p>
-              </article>
-            ))}
-            {streamingText.length > 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--streaming">
-                <small>Working on your arrangement…</small>
-                <p>{streamingText}</p>
-              </article>
-            )}
-            {isExecuting && streamingText.length === 0 && (
-              <article className="agent-chat__message agent-chat__message--assistant">
-                <small>Thinking</small>
-                <p>Developing ideas for your arrangement…</p>
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  className="agent-chat__stop-btn"
+      <div className="agent-chat__thread">
+        <div className="agent-chat__messages" aria-live="polite">
+          {!projectOpen ? null : (
+            <>
+              {messages.length === 0 && streamingText.length === 0 && (
+                <article className="agent-chat__message agent-chat__message--assistant">
+                  <p>
+                    Tell me what you want to hear differently in your
+                    arrangement.
+                  </p>
+                </article>
+              )}
+              {messages.map((message, index) => (
+                <article
+                  key={index}
+                  className={`agent-chat__message ${
+                    message.role === 'user'
+                      ? 'agent-chat__message--user'
+                      : 'agent-chat__message--assistant'
+                  }`}
                 >
-                  <StopIcon size={12} weight="fill" /> Stop
-                </button>
-              </article>
-            )}
-            {error !== null && (
-              <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--error">
-                <small>{error.code}</small>
-                <p>{error.message}</p>
-              </article>
-            )}
-          </>
+                  <p>{message.text}</p>
+                </article>
+              ))}
+              {streamingText.length > 0 && (
+                <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--streaming">
+                  <small>Working on your arrangement…</small>
+                  <p>{streamingText}</p>
+                </article>
+              )}
+              {error !== null && (
+                <article className="agent-chat__message agent-chat__message--assistant agent-chat__message--error">
+                  <small>{error.code}</small>
+                  <p>{error.message}</p>
+                </article>
+              )}
+            </>
+          )}
+        </div>
+
+        {projectOpen && isExecuting && !streamingText && (
+          <section className="agent-progress" aria-label="Agent activity">
+            <div
+              className="agent-progress__body"
+              role="status"
+              aria-atomic="true"
+            >
+              <div className="agent-progress__headline">
+                <span className="agent-progress__wave" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {usingTools ? 'Using music tools' : 'Thinking…'}
+              </div>
+              {activity.map((call) => (
+                <div
+                  className="agent-progress__call"
+                  key={call.callId}
+                  data-status={call.status}
+                >
+                  {call.status === 'running' ? (
+                    <span className="agent-progress__dot" aria-hidden="true" />
+                  ) : call.status === 'succeeded' ? (
+                    <CheckCircleIcon
+                      size={16}
+                      weight="fill"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <WarningCircleIcon
+                      size={16}
+                      weight="fill"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div>
+                    {toolLabels[call.toolName] ?? 'Music tool'}
+                    <span
+                      className={
+                        call.status === 'failed'
+                          ? 'agent-progress__error'
+                          : 'sr-only'
+                      }
+                    >
+                      {' '}
+                      · {call.status}
+                    </span>
+                    <code>MCP · {call.toolName}</code>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="agent-chat__stop-btn"
+            >
+              <StopIcon size={12} weight="fill" /> Stop
+            </button>
+          </section>
         )}
       </div>
-
       <label className="agent-composer">
         <span className="sr-only">Message Music Harness</span>
         <textarea

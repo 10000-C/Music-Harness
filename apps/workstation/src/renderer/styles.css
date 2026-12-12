@@ -7414,3 +7414,116 @@ select {
 .settings-dialog__actions .primary-action {
   min-width: 132px;
 }
+
+.agent-chat__thread {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+.agent-progress {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 14px 12px;
+  padding: 12px 14px;
+  border: 1px solid #b792ff30;
+  border-radius: 14px;
+  background: linear-gradient(108deg, #ad83ff17, #ad83ff05);
+}
+.agent-progress__body {
+  flex: 1;
+  min-width: 0;
+  max-height: 24vh;
+  overflow: auto;
+}
+.agent-progress__headline,
+.agent-progress__call {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: #ded1ff;
+}
+.agent-progress__headline {
+  font-weight: 600;
+  min-height: 24px;
+}
+.agent-progress .agent-chat__stop-btn {
+  margin: 0;
+}
+.agent-progress__wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 18px;
+  height: 16px;
+  color: #c5a7ff;
+}
+.agent-progress__wave i {
+  width: 2px;
+  height: 6px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.agent-progress__wave i:nth-child(even) {
+  height: 11px;
+  animation-delay: -0.45s;
+}
+.agent-progress__wave i:nth-child(3) {
+  height: 15px;
+  animation-delay: -0.8s;
+}
+.agent-progress__call {
+  margin-top: 9px;
+  color: #ece7f6;
+  overflow-wrap: anywhere;
+}
+.agent-progress__call code {
+  display: block;
+  margin-top: 3px;
+  color: #b2a9c6;
+  font:
+    10px/1.5 ui-monospace,
+    monospace;
+}
+.agent-progress__call svg {
+  flex: none;
+  color: #70d9bb;
+}
+.agent-progress__call[data-status='failed'] svg,
+.agent-progress__error {
+  color: #ffaaa0;
+}
+.agent-progress__dot {
+  flex: none;
+  margin: 0 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c5a7ff;
+  box-shadow:
+    0 0 9px #b893ff,
+    0 0 0 4px #b893ff22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-progress__wave i {
+    animation: agent-wave 1.4s ease-in-out infinite;
+  }
+  .agent-progress__dot {
+    animation: agent-breathe 1.6s ease-in-out infinite;
+  }
+}
+@keyframes agent-wave {
+  50% {
+    transform: scaleY(0.36);
+    opacity: 0.55;
+  }
+}
+@keyframes agent-breathe {
+  50% {
+    transform: scale(0.72);
+    opacity: 0.5;
+  }
+}
