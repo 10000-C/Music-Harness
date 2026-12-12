@@ -15,11 +15,6 @@
     "@agent-music/contracts": "workspace:*",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@openai/codex": "0.177.3",
-    "@strands-agents/sdk": "1.16.0",
-    "openai": "6.45.0",
     "zod": "4.1.12"
-  },
-  "devDependencies": {
-    "@aws-sdk/client-s3": "3.1127.0"
   }
 }
