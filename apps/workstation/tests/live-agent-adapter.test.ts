@@ -99,6 +99,86 @@ describe('LiveAgentAdapter', () => {
     ]);
   });
 
+  it.each([
+    'agent.executionCompleted',
+    'agent.executionCancelled',
+    'agent.executionFailed',
+  ] as const)(
+    'tracks overlapping tool calls and clears activity on %s',
+    async (type) => {
+      const { bridge, dispatchAgent, emit } = createFakeBridge();
+      dispatchAgent
+        .mockResolvedValueOnce({
+          ok: true,
+          result: {
+            type: 'agent.session.active',
+            session: {
+              sessionId,
+              projectId,
+              createdAt: '2026-09-11T00:00:00.000Z',
+            },
+            messages: [],
+          },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          result: { type: 'agent.session.listed', sessions: [] },
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          result: { type: 'agent.message.accepted', executionId },
+        });
+      const adapter = createLiveAgentAdapter({ projectId, bridge });
+      await adapter.initialize();
+      const identity = { sessionId, projectId, executionId };
+      const first = {
+        type: 'agent.toolStatus',
+        ...identity,
+        callId: 'one',
+        toolName: 'getTaskContext',
+        status: 'running',
+      } as const;
+      const second = {
+        ...first,
+        callId: 'two',
+        toolName: 'getScopedComposition',
+      };
+      const sending = adapter.sendMessage('Make a bridge');
+      emit(first);
+      await sending;
+      emit({
+        ...first,
+        executionId: '00000000-0000-4000-8000-000000000004' as AgentExecutionId,
+        callId: 'stale',
+      });
+      emit(second);
+      emit(second);
+      const calls = () =>
+        adapter
+          .getState()
+          .toolActivity.map((call) => [call.toolName, call.status]);
+      expect(calls()).toEqual([
+        ['getTaskContext', 'running'],
+        ['getScopedComposition', 'running'],
+      ]);
+      emit({ ...second, status: 'succeeded' });
+      expect(calls()).toEqual([['getTaskContext', 'running']]);
+      emit({ ...first, status: 'failed' });
+      expect(calls()).toEqual([['getTaskContext', 'failed']]);
+      expect(adapter.hasRunningExecution()).toBe(true);
+      emit({ ...first, callId: 'retry' });
+      if (type === 'agent.executionFailed')
+        emit({ type, ...identity, code: 'FAILED', message: 'Stopped' });
+      else emit({ type, ...identity });
+      emit(second);
+      expect(calls()).toEqual([]);
+      expect(adapter.getState().messages).toEqual([
+        { role: 'user', text: 'Make a bridge' },
+      ]);
+      adapter.dispose();
+    },
+  );
+
   it('rejects re-entrant messages while an execution is active', async () => {
     const { bridge, dispatchAgent } = createFakeBridge();
     dispatchAgent.mockResolvedValueOnce({

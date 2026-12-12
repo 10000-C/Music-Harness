@@ -4,6 +4,7 @@ import type {
   AgentExecutionId,
   AgentSessionId,
   AgentSessionSummary,
+  AgentToolActivity,
   CandidateId,
   ProjectId,
   TaskId,
@@ -16,6 +17,7 @@ export interface LiveAgentState {
   readonly sessions: readonly AgentSessionSummary[];
   readonly messages: readonly AgentConversationMessage[];
   readonly streamingText: string;
+  readonly toolActivity: readonly AgentToolActivity[];
   readonly isExecuting: boolean;
   readonly activeExecutionId: AgentExecutionId | null;
   readonly error: Readonly<{ code: string; message: string }> | null;
@@ -55,6 +57,7 @@ export const createLiveAgentAdapter = ({
     sessions: [],
     messages: [],
     streamingText: '',
+    toolActivity: [],
     isExecuting: false,
     activeExecutionId: null,
     error: null,
@@ -65,7 +68,13 @@ export const createLiveAgentAdapter = ({
   const earlyExecutionEvents: AgentEvent[] = [];
 
   const setState = (patch: Partial<LiveAgentState>): void => {
-    state = Object.freeze({ ...state, ...patch });
+    state = Object.freeze({
+      ...state,
+      ...patch,
+      ...(patch.isExecuting === false || patch.activeSession
+        ? { toolActivity: [] }
+        : {}),
+    });
     listeners.forEach((listener) => {
       listener(state);
     });
@@ -80,12 +89,31 @@ export const createLiveAgentAdapter = ({
       // event before the request/accepted response reaches this adapter. Keep
       // a small bounded buffer and replay it once the authoritative execution
       // id is known; events for another execution are discarded on replay.
-      if (earlyExecutionEvents.length < 64) earlyExecutionEvents.push(event);
+      if (earlyExecutionEvents.length >= 64) {
+        const index = earlyExecutionEvents.findIndex(
+          (item) => item.type === 'agent.toolStatus',
+        );
+        if (index >= 0) earlyExecutionEvents.splice(index, 1);
+        else if (event.type === 'agent.toolStatus') return;
+        else earlyExecutionEvents.shift();
+      }
+      earlyExecutionEvents.push(event);
       return;
     }
     if (event.executionId !== state.activeExecutionId) return;
 
     switch (event.type) {
+      case 'agent.toolStatus': {
+        const { callId, toolName, status } = event;
+        const running = state.toolActivity.filter(
+          (call) => call.status === 'running' && call.callId !== callId,
+        );
+        // Short calls can finish between two paints. Keep the last result visible until the next call.
+        if (status === 'running' || running.length === 0)
+          running.push({ callId, toolName, status });
+        setState({ toolActivity: running });
+        break;
+      }
       case 'agent.textDelta':
         setState({
           streamingText: state.streamingText + event.text,
