@@ -22,6 +22,7 @@ export class ExportPreparation {
       projectId: snapshot.manifest.projectId,
       currentRevision: snapshot.currentRevision,
       canonicalAbc: snapshot.compositionSource,
+      ...(snapshot.soundConfig ? { soundConfig: snapshot.soundConfig } : {}),
       midiFileBytes: new Uint8Array(
         compilation.playback.midiDocument.fileBytes,
       ),

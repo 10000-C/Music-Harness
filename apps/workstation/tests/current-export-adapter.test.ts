@@ -91,6 +91,7 @@ describe('Current export adapter', () => {
     expect(wavRenderer.render).toHaveBeenCalledWith(
       prepared.result.midiFileBytes,
       undefined,
+      prepared.result.soundConfig,
     );
     expect(writes[0]?.bytes.slice(0, 4)).toEqual(
       new Uint8Array([0x52, 0x49, 0x46, 0x46]),

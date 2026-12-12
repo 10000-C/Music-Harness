@@ -71,6 +71,10 @@ it('edits sound on top of a ready arrangement, rejects stale edits, and keeps th
             volume: 80,
             brightness: 42,
             pan: 50,
+            effects: [
+              { id: 'delay@1', params: { time: 480 } },
+              { id: 'filter@1', bypass: true },
+            ],
           },
         },
       ],
@@ -119,6 +123,9 @@ it('edits sound on top of a ready arrangement, rejects stale edits, and keeps th
     await project.closeProject();
     await project.openProject(current);
     const saved = await output.prepareCurrentExport();
+    expect(saved.soundConfig?.tracks['track.guitar'].effects).toEqual(
+      command.edits[0]?.patch.effects,
+    );
     expect(saved.midiFileBytes).toEqual(
       audition?.compilation.midiDocument.fileBytes,
     );

@@ -1,3 +1,4 @@
+import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
 export type DesktopExportFormat = 'midi' | 'wav';
@@ -42,6 +43,7 @@ export const isPreparedCurrentExport = (
   isProjectId(value.projectId) &&
   isNonEmptyString(value.currentRevision) &&
   isNonEmptyString(value.canonicalAbc) &&
+  (value.soundConfig === undefined || isSoundConfig(value.soundConfig)) &&
   isByteArray(value.midiFileBytes) &&
   value.midiFileBytes.byteLength > 0;
 

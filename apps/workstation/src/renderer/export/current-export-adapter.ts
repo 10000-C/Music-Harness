@@ -1,3 +1,5 @@
+import { renderEffectMix } from './render-effect-mix.js';
+import type { StudioMix } from './render-studio-wav.js';
 import { loadStudioSoundFont } from '../opendaw-runtime/builtin-soundfont.js';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 import {
@@ -20,7 +22,11 @@ export interface CurrentExportFileBridge {
 }
 
 export interface CurrentWavRenderer {
-  render(midi: Uint8Array, signal?: AbortSignal): Promise<Uint8Array>;
+  render(
+    midi: Uint8Array,
+    signal?: AbortSignal,
+    config?: PreparedCurrentExport['soundConfig'],
+  ): Promise<Uint8Array>;
 }
 
 export type CurrentExportOutcome =
@@ -141,7 +147,11 @@ export const createCurrentExportAdapter = ({
       if (format === 'midi') {
         bytes = new Uint8Array(prepared.midiFileBytes);
       } else {
-        bytes = await wavRenderer.render(prepared.midiFileBytes, signal);
+        bytes = await wavRenderer.render(
+          prepared.midiFileBytes,
+          signal,
+          prepared.soundConfig,
+        );
         if (signal?.aborted) {
           return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
         }
@@ -193,7 +203,7 @@ export const createCurrentExportAdapter = ({
 };
 
 export const createStudioWavRenderer = (): CurrentWavRenderer => ({
-  async render(midi, signal) {
+  async render(midi, signal, config) {
     signal?.throwIfAborted();
     const soundFont = await loadStudioSoundFont();
     signal?.throwIfAborted();
@@ -209,9 +219,21 @@ export const createStudioWavRenderer = (): CurrentWavRenderer => ({
         };
         worker.onerror = fail;
         worker.onmessageerror = fail;
-        worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+        worker.onmessage = ({
+          data,
+        }: MessageEvent<StudioMix | Uint8Array | null>) => {
           if (data instanceof Uint8Array) resolve(data);
-          else fail();
+          else if (data) {
+            void renderEffectMix(data)
+              .then(([left, right]) => {
+                if (!signal?.aborted)
+                  worker.postMessage({ frames: data.frames, left, right }, [
+                    left.buffer,
+                    right.buffer,
+                  ]);
+              })
+              .catch(fail);
+          } else fail();
         };
         signal?.addEventListener(
           'abort',
@@ -220,7 +242,7 @@ export const createStudioWavRenderer = (): CurrentWavRenderer => ({
           },
           { once: true, signal: listeners.signal },
         );
-        worker.postMessage({ midi, soundFont });
+        worker.postMessage({ midi, soundFont, config });
       });
     } finally {
       listeners.abort();

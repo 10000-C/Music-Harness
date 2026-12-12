@@ -1,3 +1,4 @@
+import type { SoundConfig } from './sound.js';
 import type { ProjectId } from './domain.js';
 import type { ProjectErrorCode } from './project.js';
 
@@ -5,6 +6,7 @@ export interface PreparedCurrentExport {
   readonly projectId: ProjectId;
   readonly currentRevision: string;
   readonly canonicalAbc: string;
+  readonly soundConfig?: SoundConfig;
   readonly midiFileBytes: Uint8Array;
 }
 
