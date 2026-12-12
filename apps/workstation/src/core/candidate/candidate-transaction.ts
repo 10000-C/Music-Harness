@@ -531,7 +531,10 @@ export class CandidateTransaction
           input.replacements,
         );
       } catch (error) {
-        throw tagCandidateValidationPhase(error, 'replacement');
+        throw tagCandidateValidationPhase(error, {
+          scope: operationScope,
+          totalTicks: compilation.totalTicks,
+        });
       }
 
       await this.guardTaskEnvelope(input.envelope);
