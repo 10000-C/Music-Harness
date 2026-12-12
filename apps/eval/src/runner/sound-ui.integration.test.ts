@@ -100,11 +100,15 @@ it('previews an empty track, stages and compares sound-only edits and continues 
         model: 'test-sound',
       }),
     ).toEqual({ ok: true });
-    await driver.app.evaluate(({ dialog }, path) => {
-      Object.defineProperty(dialog, 'showOpenDialog', {
-        value: () => Promise.resolve({ canceled: false, filePaths: [path] }),
-      });
-    }, project);
+    await driver.app.evaluate(
+      ({ dialog }, paths) => {
+        Object.defineProperty(dialog, 'showOpenDialog', {
+          value: () =>
+            Promise.resolve({ canceled: false, filePaths: [paths.shift()] }),
+        });
+      },
+      [project, join(home, 'second')],
+    );
     await button('Create Project').click();
     await page.getByText(/^Session ·/).waitFor();
     await button('Show Guitar sound').click();
@@ -250,6 +254,33 @@ it('previews an empty track, stages and compares sound-only edits and continues 
       .waitFor({ state: 'detached' });
     await button('Choose preset: Nylon Guitar').waitFor();
     expect((await driver.current()).revision).toBe(accepted.revision);
+    await button('Project actions').click();
+    await page.getByRole('menuitem', { name: 'Close Project' }).click();
+    await button('Create Project').click();
+    await button('Show Piano sound').click();
+    await button('Track effects').click();
+    const library = page.getByLabel('Effect preset', { exact: true });
+    await library.selectOption({ label: 'My room' });
+    expect(await slider('Mix').inputValue()).toBe('26');
+    await library.selectOption({ label: 'City pop guitar' });
+    await button('3 Delay').click();
+    expect(await slider('Time').inputValue()).toBe('240');
+    await button('Preview').click();
+    await expect
+      .poll(
+        () =>
+          driver.app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some((w) =>
+              w.webContents.isCurrentlyAudible(),
+            ),
+          ),
+        { timeout: 3500, interval: 40 },
+      )
+      .toBe(true);
+    expect(
+      (await driver.current()).soundConfig?.tracks['track.keys'].effects,
+    ).toBeUndefined();
+    await button('Undo draft').click();
   } catch (error) {
     await capture('failure');
     console.error((await page.locator('body').innerText()).slice(-980));
