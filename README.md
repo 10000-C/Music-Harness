@@ -14,7 +14,7 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 
 ## Change a track sound
 
-1. Select a track. Click its instrument name to search the local library. Melodic tracks can use all 36 pitched presets, with their own family first. Drums use six kits on channel 10.
+1. Select a numbered track. Choose an instrument in the header, then click its preset name to search the matching sounds. Every slot accepts any of the 42 presets. You can use six guitars with independent tones, mixes and effects.
 2. Click **Preview** to hear a short example, even on an empty track. During playback, changing the instrument affects upcoming notes. Use **Volume**, **Brightness**, and **Pan** to adjust the sound. The defaults are 100, 64, and 64 on a 0–127 scale. **Undo draft** restores the auditioned version without a Git write.
 3. Select **Save as candidate**. If a candidate already exists, select **Candidate** before editing and use **Update candidate**. This preserves its arrangement. Compare **Current** and **Candidate** at the same playhead position.
 4. **Apply to Current** saves all proposed changes together. **Discard** drops the entire candidate. Exports and Save As use the accepted Current only.
@@ -45,7 +45,7 @@ To check the real audio processors, run `pnpm --filter @agent-music/workstation 
 | Strings |            4 |                      48 | String Ensemble |
 | Winds   |            5 |                      73 | Flute           |
 
-The drum track uses GM percussion pitches. In C major, `C,,` plays the kick, `D,,` the snare and `^F,,` the closed hi-hat. MIDI files carry bank and program events, not samples. External players use their own sound banks.
+The table shows the starting template, not fixed roles. The first drum kit uses GM channel 10. Extra kits use GS rhythm mode, which some external MIDI players do not support. When slot 01 is melodic, it uses channel 6. Changing an instrument leaves the written notes untouched. Drum kits use GM percussion pitches. In C major, `C,,` plays the kick, `D,,` the snare and `^F,,` the closed hi-hat. MIDI files carry bank and program events, not samples. External players use their own sound banks.
 
 The app ships `studio.sf3`. To rebuild it, extract `FluidR3_GM.sf2` from the Debian package linked in the license notice. With FFmpeg and libvorbis installed, run `pnpm exec tsx apps/workstation/src/dev/build-studio-soundfont.ts /path/to/FluidR3_GM.sf2` from the repository root.
 

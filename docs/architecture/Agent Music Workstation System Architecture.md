@@ -369,7 +369,7 @@ Candidate Task 内允许 `composition.abc` 和 `sound-config.json` 存在合法�
 
 ### 7.1 固定 Track Registry
 
-| 稳定 ID | 角色 |
+| 稳定 ID | 默认乐器 |
 |---|---|
 | `track.drums` | 鼓 |
 | `track.bass` | 贝斯 |
@@ -378,7 +378,9 @@ Candidate Task 内允许 `composition.abc` 和 `sound-config.json` 存在合法�
 | `track.strings` | 弦乐 |
 | `track.winds` | 管乐 |
 
-领域层使用 `Track[]`，但 P0 校验数组必须恰好包含六个固定 ID、顺序和角色。
+领域层使用 `Track[]`，保留六个固定 ID 和顺序以兼容已有 ABC。ID 不代表当前乐器。编号 01 至 06 对应数组顺序，音色与乐器名由 `sound-config.json` 的 `presetId` 决定。`listSoundOptions` 返回最近候选检查点或 Current 的编号、乐器与稳定 ID 映射，Agent 不能从 ID 推断实际演奏角色。
+
+MIDI 与 WAV 通过 `channelForTrack` 共用分配规则。首个鼓组占用 MIDI 通道 10，额外鼓组使用 GS 节奏声部。第一轨改用旋律乐器时使用通道 6，第二至第六轨的常规旋律通道为 1 至 5。改乐器不改写已有音符。
 
 ### 7.2 时间基准
 
