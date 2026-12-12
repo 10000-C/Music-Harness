@@ -153,14 +153,14 @@ const runTurn = async (
         event.status === 'success',
     );
     const calls = records.filter(
-      ({ event }) => event.type === 'model.call.started',
+      ({ event }) => event.type === 'codex.turn.started',
     ).length;
     const tools = records.filter(
       ({ event }) => event.type === 'tool.call.started',
     ).length;
     const overBudget =
       Date.now() >= deadline ||
-      calls >= (evalCase.budget.maxModelCalls ?? Infinity) ||
+      calls >= (evalCase.budget.maxCodexTurns ?? Infinity) ||
       tools >= (evalCase.budget.maxToolCalls ?? Infinity);
     if (cancellation === undefined && (overBudget || writes)) {
       cancellation = overBudget ? 'budget' : 'script';
@@ -526,8 +526,8 @@ export const runTrial = async (
             status: 'missing',
             reason: 'Incomplete production usage observations',
           },
-    modelCalls: records.filter(
-      ({ event }) => event.type === 'model.call.started',
+    codexTurns: records.filter(
+      ({ event }) => event.type === 'codex.turn.started',
     ).length,
     toolCalls: records.filter(({ event }) => event.type === 'tool.call.started')
       .length,

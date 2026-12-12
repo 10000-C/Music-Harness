@@ -1,113 +1,98 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
+import { z } from 'zod';
 
 import type { EvalCase, ScriptStep } from '../domain/index.js';
 
-interface OpenAiMessage {
-  readonly role: string;
-  readonly content?: unknown;
-}
+const requestSchema = z.object({
+  instructions: z.string().nullish(),
+  input: z.array(
+    z.object({
+      type: z.string().optional(),
+      content: z.unknown().optional(),
+      call_id: z.string().optional(),
+      output: z.unknown().optional(),
+    }),
+  ),
+  tools: z
+    .array(
+      z.object({
+        type: z.string(),
+        name: z.string().optional(),
+        tools: z.array(z.object({ name: z.string() })).optional(),
+      }),
+    )
+    .default([]),
+});
 
-interface OpenAiRequest {
-  readonly messages?: readonly OpenAiMessage[];
-}
+type ResponsesRequest = z.infer<typeof requestSchema>;
 
-const TASK_ID_INSTRUCTION = /taskId:\s*([0-9a-f-]{36})\b/i;
-
-/**
- * A confirmed Task's IDs arrive in the execution instructions (system prompt),
- * not in a Tool result, until the Agent reads the context itself.
- */
-const taskIdFromInstructions = (
-  messages: readonly OpenAiMessage[],
-): string | undefined => {
-  for (const message of messages) {
-    const text = contentText(message.content);
-    const match = text === undefined ? null : TASK_ID_INSTRUCTION.exec(text);
-    const candidate = match?.[1];
-    if (candidate !== undefined) {
-      return candidate;
-    }
-  }
-  return undefined;
-};
-
-interface TaskContextLike {
-  readonly taskId: string;
-  readonly projectId: string;
-  readonly candidateId: string;
-  readonly baseRevision: string;
-  readonly scopeRevision: number;
-}
+const taskContextSchema = z.object({
+  taskId: z.string(),
+  projectId: z.string(),
+  candidateId: z.string(),
+  baseRevision: z.string(),
+  scopeRevision: z.number(),
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const contentText = (content: unknown): string | undefined => {
-  if (typeof content === 'string') {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return undefined;
-  }
-  const parts = content
-    .map((item) =>
-      isRecord(item) && typeof item.text === 'string' ? item.text : undefined,
+const contentText = (content: unknown): string => {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part) =>
+      isRecord(part) && typeof part.text === 'string' ? part.text : '',
     )
-    .filter((text): text is string => text !== undefined);
-  return parts.length === 0 ? undefined : parts.join('');
+    .join('');
 };
 
-const parseJson = (text: string | undefined): unknown => {
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-};
-
-const taskContextIn = (value: unknown): TaskContextLike | undefined => {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  if (
-    typeof value.taskId === 'string' &&
-    typeof value.projectId === 'string' &&
-    typeof value.candidateId === 'string' &&
-    typeof value.baseRevision === 'string' &&
-    typeof value.scopeRevision === 'number'
-  ) {
-    return value as unknown as TaskContextLike;
-  }
-  // getOperation wraps a succeeded generation plan as { result: { task } }.
-  return taskContextIn(isRecord(value.result) ? value.result.task : undefined);
-};
-
-const lastToolMessage = (
-  messages: readonly OpenAiMessage[],
-): OpenAiMessage | undefined => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === 'tool') {
-      return messages[index];
+// Codex can send MCP content parts directly or serialize them into a string.
+const toolResult = (output: unknown): unknown => {
+  let value = output;
+  for (;;) {
+    if (Array.isArray(value)) {
+      value = contentText(value);
+    } else if (isRecord(value) && Array.isArray(value.content)) {
+      value = contentText(value.content);
+    } else if (isRecord(value) && typeof value.text === 'string') {
+      value = value.text;
+    } else if (typeof value === 'string') {
+      try {
+        value = JSON.parse(
+          value.replace(/^Wall time: [\d.]+ seconds\nOutput:\s*/, ''),
+        ) as unknown;
+      } catch {
+        // Tool failures can be plain text, not JSON.
+        return undefined;
+      }
+    } else {
+      return value;
     }
+  }
+};
+
+const latestTaskContext = (input: ResponsesRequest['input']) => {
+  for (let index = input.length - 1; index >= 0; index -= 1) {
+    const item = input[index];
+    if (item?.type !== 'function_call_output') continue;
+    const result = toolResult(item.output);
+    // getOperation wraps a succeeded generation plan as { result: { task } }.
+    const task =
+      isRecord(result) && isRecord(result.result) ? result.result.task : result;
+    const context = taskContextSchema.safeParse(task);
+    if (context.success) return context.data;
   }
   return undefined;
 };
 
-const latestTaskContext = (
-  messages: readonly OpenAiMessage[],
-): TaskContextLike | undefined => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role !== 'tool') {
-      continue;
-    }
-    const context = taskContextIn(parseJson(contentText(message.content)));
-    if (context !== undefined) {
-      return context;
-    }
+const taskIdFromInstructions = ({ instructions, input }: ResponsesRequest) => {
+  const pattern = /taskId:\s*([0-9a-f-]{36})\b/i;
+  const taskId = pattern.exec(instructions ?? '')?.[1];
+  if (taskId) return taskId;
+  for (let index = input.length - 1; index >= 0; index -= 1) {
+    const match = pattern.exec(contentText(input[index]?.content));
+    if (match) return match[1];
   }
   return undefined;
 };
@@ -140,22 +125,22 @@ const substitute = (
 
 const buildArgs = (
   step: Extract<ScriptStep, { kind: 'tool' }>,
-  messages: readonly OpenAiMessage[],
-  variables: { readonly projectId: string | undefined },
-): Record<string, unknown> => {
-  const context = latestTaskContext(messages);
-  const args = substitute(step.args, {
-    projectId: variables.projectId,
-    taskId: context?.taskId ?? taskIdFromInstructions(messages),
-  }) as Record<string, unknown>;
-  if (step.envelopeFromLastTask === false) {
-    return args;
-  }
-  if (context === undefined) {
-    throw new Error(
-      `Scripted ${step.name} needs an authoritative Task context in the conversation`,
-    );
-  }
+  request: ResponsesRequest,
+  projectId: string | undefined,
+): Record<string, unknown> | undefined => {
+  const context = latestTaskContext(request.input);
+  const variables = {
+    projectId,
+    taskId: context?.taskId ?? taskIdFromInstructions(request),
+  };
+  const args = Object.fromEntries(
+    Object.entries(step.args).map(([key, value]) => [
+      key,
+      substitute(value, variables),
+    ]),
+  );
+  if (step.envelopeFromLastTask === false) return args;
+  if (context === undefined) return undefined;
   const envelope = {
     taskId: context.taskId,
     projectId: context.projectId,
@@ -168,105 +153,71 @@ const buildArgs = (
     : { ...args, envelope };
 };
 
-const operationPending = (messages: readonly OpenAiMessage[]): boolean => {
-  const tool = lastToolMessage(messages);
-  const result = parseJson(contentText(tool?.content));
-  return isRecord(result) && result.state === 'pending';
+const musicFunction = (tools: ResponsesRequest['tools'], name: string) => {
+  for (const tool of tools) {
+    if (
+      tool.type === 'namespace' &&
+      tool.name &&
+      ['music', 'mcp__music', 'mcp__music__'].includes(tool.name) &&
+      tool.tools?.some((fn) => fn.name === name)
+    ) {
+      return { namespace: tool.name, name };
+    }
+  }
+  return { name: `mcp__music__${name}` };
 };
 
-const writeToolCall = (
+const writeResponse = (
   response: ServerResponse,
-  name: string,
-  args: unknown,
-  callId: string,
+  id: string,
+  item:
+    | {
+        type: 'message';
+        role: 'assistant';
+        content: { type: 'output_text'; text: string }[];
+      }
+    | {
+        type: 'function_call';
+        name: string;
+        namespace?: string;
+        arguments: string;
+        call_id: string;
+      },
 ): void => {
-  response.write(
-    `data: ${JSON.stringify({
-      id: callId,
-      object: 'chat.completion.chunk',
-      created: 1,
+  const output = {
+    ...item,
+    id: item.type === 'message' ? `msg_${id}` : `fc_${id}`,
+    status: 'completed',
+  };
+  const outputTokens = item.type === 'message' ? 10 : 20;
+  response.writeHead(200, { 'content-type': 'text/event-stream' });
+  const event = (type: string, data: Record<string, unknown>) => {
+    response.write(
+      `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
+    );
+  };
+  event('response.output_item.done', { output_index: 0, item: output });
+  event('response.completed', {
+    response: {
+      id: `resp_${id}`,
+      object: 'response',
+      status: 'completed',
       model: 'scripted-eval-model',
-      choices: [
-        {
-          index: 0,
-          delta: {
-            role: 'assistant',
-            tool_calls: [
-              {
-                index: 0,
-                id: callId,
-                type: 'function',
-                function: { name, arguments: JSON.stringify(args) },
-              },
-            ],
-          },
-          finish_reason: null,
-        },
-      ],
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: callId,
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'scripted-eval-model',
-      choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: callId,
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'scripted-eval-model',
-      choices: [],
-      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
-    })}\n\n`,
-  );
-  response.end('data: [DONE]\n\n');
-};
-
-const writeText = (response: ServerResponse, text: string): void => {
-  response.write(
-    `data: ${JSON.stringify({
-      id: 'scripted-text',
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'scripted-eval-model',
-      choices: [
-        {
-          index: 0,
-          delta: { role: 'assistant', content: text },
-          finish_reason: null,
-        },
-      ],
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: 'scripted-text',
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'scripted-eval-model',
-      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-    })}\n\n`,
-  );
-  response.write(
-    `data: ${JSON.stringify({
-      id: 'scripted-text',
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'scripted-eval-model',
-      choices: [],
-      usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 },
-    })}\n\n`,
-  );
-  response.end('data: [DONE]\n\n');
+      output: [output],
+      usage: {
+        input_tokens: 100,
+        input_tokens_details: { cached_tokens: 0 },
+        output_tokens: outputTokens,
+        output_tokens_details: { reasoning_tokens: 0 },
+        total_tokens: 100 + outputTokens,
+      },
+    },
+  });
+  response.end();
 };
 
 /**
- * Deterministic OpenAI-compatible provider replaying an eval script. It is the
+ * Deterministic Responses API provider replaying an eval script. It is the
  * only fake in the evaluation path: Core, MCP, Candidate, and the Agent loop
  * are production implementations.
  */
@@ -274,7 +225,7 @@ export class ScriptedProvider {
   private server: Server | undefined;
   private endpoint: string | undefined;
   private stepIndex = 0;
-  private awaitingToolResult = false;
+  private awaitingCallId: string | undefined;
   private projectId: string | undefined;
   private failure: string | undefined;
   private requestCount = 0;
@@ -285,6 +236,13 @@ export class ScriptedProvider {
 
   public async start(): Promise<string> {
     const server = createServer((request, response) => {
+      if (
+        request.method !== 'POST' ||
+        request.url?.split('?')[0] !== '/v1/responses'
+      ) {
+        response.writeHead(404).end();
+        return;
+      }
       let raw = '';
       request.setEncoding('utf8');
       request.on('data', (chunk: string) => {
@@ -292,9 +250,9 @@ export class ScriptedProvider {
       });
       request.on('end', () => {
         try {
-          const messages = (JSON.parse(raw) as OpenAiRequest).messages ?? [];
+          const body = requestSchema.parse(JSON.parse(raw));
           this.requestCount += 1;
-          this.respond(response, messages);
+          this.respond(response, body);
         } catch (error) {
           this.failure =
             error instanceof Error ? error.message : 'Scripted provider failed';
@@ -358,71 +316,67 @@ export class ScriptedProvider {
     });
   }
 
-  private respond(
-    response: ServerResponse,
-    messages: readonly OpenAiMessage[],
-  ): void {
-    if (this.awaitingToolResult && messages.at(-1)?.role === 'tool') {
-      this.awaitingToolResult = false;
-      const current = this.script[this.stepIndex];
-      if (current?.kind === 'pollOperation' && operationPending(messages)) {
-        this.awaitingToolResult = true;
-        writeToolCall(
-          response,
-          'getOperation',
-          { operationId: current.operationId },
-          `scripted-${String(this.stepIndex)}`,
-        );
-        return;
+  private respond(response: ServerResponse, request: ResponsesRequest): void {
+    if (this.awaitingCallId !== undefined) {
+      const output = request.input.find(
+        (item) =>
+          item.type === 'function_call_output' &&
+          item.call_id === this.awaitingCallId,
+      );
+      if (output) {
+        const current = this.script[this.stepIndex];
+        const result = toolResult(output.output);
+        if (
+          current?.kind !== 'pollOperation' ||
+          !isRecord(result) ||
+          result.state !== 'pending'
+        ) {
+          this.stepIndex += 1;
+        }
+        this.awaitingCallId = undefined;
       }
-      this.stepIndex += 1;
     }
 
+    const id = String(this.requestCount);
+    const writeText = (text: string) => {
+      writeResponse(response, id, {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text }],
+      });
+    };
     const step = this.script[this.stepIndex];
     if (step === undefined) {
-      writeText(response, 'Script complete.');
+      writeText('Script complete.');
       return;
     }
     if (step.kind === 'text') {
       this.stepIndex += 1;
       if (step.delayMs) {
         const timer = setTimeout(() => {
-          if (!response.destroyed) writeText(response, step.text);
+          if (!response.destroyed) writeText(step.text);
         }, step.delayMs);
         timer.unref();
       } else {
-        writeText(response, step.text);
+        writeText(step.text);
       }
       return;
     }
-    this.awaitingToolResult = true;
-    if (step.kind === 'pollOperation') {
-      writeToolCall(
-        response,
-        'getOperation',
-        { operationId: step.operationId },
-        `scripted-${String(this.stepIndex)}`,
-      );
+    const name = step.kind === 'pollOperation' ? 'getOperation' : step.name;
+    const args =
+      step.kind === 'pollOperation'
+        ? { operationId: step.operationId }
+        : buildArgs(step, request, this.projectId);
+    if (args === undefined) {
+      writeText('I need the authoritative Task context before editing.');
       return;
     }
-    let args: Record<string, unknown>;
-    try {
-      args = buildArgs(step, messages, { projectId: this.projectId });
-    } catch {
-      // The script asked for an envelope before any context exists. Replay a
-      // model that reads its context first instead of inventing identifiers.
-      this.awaitingToolResult = false;
-      writeText(
-        response,
-        'I need the authoritative Task context before editing.',
-      );
-      return;
-    }
-    writeToolCall(
-      response,
-      step.name,
-      args,
-      `scripted-${String(this.stepIndex)}`,
-    );
+    this.awaitingCallId = `call_${id}`;
+    writeResponse(response, id, {
+      type: 'function_call',
+      ...musicFunction(request.tools, name),
+      arguments: JSON.stringify(args),
+      call_id: this.awaitingCallId,
+    });
   }
 }

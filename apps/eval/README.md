@@ -15,7 +15,7 @@ pnpm --filter @agent-music/eval eval run --suite suites/smoke --runs .runs --exp
 
 Every trial opens a desktop window, uses an isolated project and session, and closes the application afterwards. Use a new experiment ID for every run. Existing experiments are not overwritten. Runs are local and ignored by Git.
 
-The scripted variant supplies a local OpenAI-compatible model endpoint. It tests transport and lifecycle behavior, not model intelligence or musical quality. Production Agent/Core processes, MCP and preload/IPC are real.
+The scripted variant supplies a local streaming Responses API endpoint behind the pinned Codex CLI. It tests transport and lifecycle behavior, not model intelligence or musical quality. Production Agent/Core processes, MCP and preload/IPC are real.
 
 For an actual model, create a variant without a key:
 
@@ -39,7 +39,7 @@ Each trial stores a v2 manifest, production Agent diagnostic records, events rec
 
 Graders inspect production snapshots rather than rebuilding a second execution environment. They check Ready outcomes, Current integrity, scope preservation, required music changes, protected tracks, tempo/meter, rollback and Candidate event propagation. Missing IPC evidence is unknown or failure, never success. Cancelled model requests can omit usage; task success and cost completeness are separate.
 
-`maxModelCalls` and `maxToolCalls` are observed cancellation thresholds, not hard provider request limits. Wall time includes all conversation turns after session setup. In-flight calls can overshoot thresholds. Shutdown errors are recorded separately; forced cleanup is not called a normal exit.
+The CLI reports turns rather than individual model requests. `maxCodexTurns` (formerly `maxModelCalls`) and `maxToolCalls` are observed cancellation thresholds, not hard provider request limits. Wall time includes all conversation turns after session setup. In-flight calls can overshoot thresholds. Shutdown errors are recorded separately; forced cleanup is not called a normal exit.
 
 The experiment report uses `tokensPerSuccess`, not monetary cost. It is null when usage is incomplete. Prices, statistical confidence intervals, subjective music judging and adaptive simulated users are not implemented.
 
@@ -60,4 +60,4 @@ Langfuse observability and score export are the next implementation phase, befor
 
 No Langfuse export is implemented or enabled yet. This phase verifies the locked TypeScript SDK, establishes session and execution identities, adds an opt-in production exporter, and attaches local grader scores. Export is disabled by default. Content upload requires explicit permission. Local evaluation must continue when Langfuse is unavailable.
 
-Current diagnostics are local JSONL rather than complete distributed OpenTelemetry spans. Agent traces and production bridge evidence must be linked without inventing cross-process parent spans. Full distributed tracing, dataset migration, prompt management, audio uploads, and LLM judges are not prerequisites for the initial integration. Langfuse's Strands integration examples include Python; compatibility with this repository's TypeScript SDK version must be verified separately.
+Current diagnostics are local JSONL rather than complete distributed OpenTelemetry spans. Agent traces and production bridge evidence must be linked without inventing cross-process parent spans. Full distributed tracing, dataset migration, prompt management, audio uploads, and LLM judges are not prerequisites for the initial integration. Use `codex.turn.started` and `codex.turn.ended` for thread identity and reported turn usage.

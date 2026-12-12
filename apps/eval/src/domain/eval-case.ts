@@ -40,7 +40,7 @@ export const evalCaseSchema = z
     budget: z
       .object({
         wallTimeMs: z.number().int().positive().default(600_000),
-        maxModelCalls: z.number().int().positive().optional(),
+        maxCodexTurns: z.number().int().positive().optional(),
         maxToolCalls: z.number().int().positive().optional(),
       })
       .default({ wallTimeMs: 600_000 }),

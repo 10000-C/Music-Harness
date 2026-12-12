@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { evalCaseSchema, oracleSchema } from '../domain/index.js';
 import { gradeTrial } from '../graders/deterministic.js';
 import { runTrial } from './trial-runner.js';
@@ -12,7 +13,7 @@ const variant = { id: 'transport-self-test', maxRepairAttempts: 2 };
 
 describe('production desktop trials', () => {
   it.each(['generation-one-bar', 'cancel-during-edit'])(
-    'runs %s through real Electron, IPC, Agent, MCP, and Core',
+    'runs %s through real Electron, IPC, Agent, Codex CLI, MCP, and Core',
     async (id) => {
       const directory = await mkdtemp(
         join(tmpdir(), 'desktop-trial-evidence-'),
@@ -30,15 +31,18 @@ describe('production desktop trials', () => {
           evalCase,
           variant,
         });
-        expect(trial.validity).toBe('valid');
+        expect(trial.validity, trial.invalidReason).toBe('valid');
         expect(trial.cleanupErrors).toEqual([]);
         expect(trial.diagnosticsComplete).toBe(true);
         expect(trial.eventPropagationComplete).toBe(true);
         expect(trial.processIds).toBeDefined();
         expect(new Set(Object.values(trial.processIds ?? {})).size).toBe(3);
-        if (id === 'generation-one-bar')
+        if (id === 'generation-one-bar') {
           expect(trial.usage.status).toBe('reported');
-        else expect(['reported', 'missing']).toContain(trial.usage.status);
+          expect(trial.turns[0]?.assistantText).toContain(
+            'The one-bar drum groove is ready.',
+          );
+        } else expect(['reported', 'missing']).toContain(trial.usage.status);
         expect(gradeTrial(trial, oracle).verdict).toBe('pass');
       } finally {
         await rm(directory, {
@@ -64,7 +68,7 @@ describe('production desktop trials', () => {
           ],
           budget: {
             wallTimeMs: 20_000,
-            ...(scenario === 'budget' ? { maxModelCalls: 1 } : {}),
+            ...(scenario === 'budget' ? { maxCodexTurns: 1 } : {}),
           },
           script:
             scenario === 'budget'
@@ -84,10 +88,11 @@ describe('production desktop trials', () => {
           evalCase,
           variant,
         });
-        expect(trial.validity).toBe('valid');
+        expect(trial.validity, trial.invalidReason).toBe('valid');
         expect(trial.cleanupErrors).toEqual([]);
         if (scenario === 'budget') {
           expect(trial.executionOutcome).toBe('budgetExceeded');
+          expect(trial.codexTurns).toBe(1);
         } else {
           const trace = await readFile(
             join(directory, 'trials', scenario, 'trace.jsonl'),
@@ -141,7 +146,7 @@ describe('production desktop trials', () => {
         evalCase,
         variant,
       });
-      expect(trial.validity).toBe('valid');
+      expect(trial.validity, trial.invalidReason).toBe('valid');
       expect(trial.turns).toHaveLength(2);
       expect(trial.turns[0]?.candidate?.candidateId).toBe(
         trial.turns[1]?.candidate?.candidateId,
@@ -154,19 +159,31 @@ describe('production desktop trials', () => {
         join(directory, 'trials', 'two-turn', 'trace.jsonl'),
         'utf8',
       );
-      const sessions = traces
-        .split('\n')
-        .filter(Boolean)
-        .map(
-          (line) =>
-            JSON.parse(line) as {
-              event?: { type: string; sessionId?: string };
-            },
-        )
-        .filter((item) => item.event?.type === 'execution.started')
-        .map((item) => item.event?.sessionId);
+      const startRecord = z.object({
+        event: z.discriminatedUnion('type', [
+          z.object({
+            type: z.literal('execution.started'),
+            sessionId: z.string().min(1),
+          }),
+          z.object({
+            type: z.literal('codex.turn.started'),
+            threadId: z.string().min(1),
+          }),
+        ]),
+      });
+      const sessions: string[] = [];
+      const threads: string[] = [];
+      for (const line of traces.split('\n').filter(Boolean)) {
+        const record = startRecord.safeParse(JSON.parse(line));
+        if (!record.success) continue;
+        const { event } = record.data;
+        if (event.type === 'execution.started') sessions.push(event.sessionId);
+        else threads.push(event.threadId);
+      }
       expect(sessions).toHaveLength(2);
       expect(new Set(sessions).size).toBe(1);
+      expect(threads).toHaveLength(2);
+      expect(new Set(threads).size).toBe(1);
     } finally {
       await rm(directory, {
         recursive: true,

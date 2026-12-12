@@ -80,7 +80,7 @@ export interface TrialArtifact {
         readonly totalTokens: number;
       }
     | { readonly status: 'missing'; readonly reason: string };
-  readonly modelCalls: number;
+  readonly codexTurns: number;
   readonly toolCalls: number;
   readonly diagnosticsComplete: boolean;
   readonly eventPropagationComplete: boolean;

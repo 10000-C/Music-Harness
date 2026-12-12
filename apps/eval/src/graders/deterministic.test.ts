@@ -82,7 +82,7 @@ const fixture = (overrides: Partial<TrialArtifact> = {}): TrialArtifact => ({
   },
   diagnosticsComplete: true,
   eventPropagationComplete: true,
-  modelCalls: 1,
+  codexTurns: 1,
   toolCalls: 2,
   failures: [],
   cleanupErrors: [],
