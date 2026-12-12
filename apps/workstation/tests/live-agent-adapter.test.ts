@@ -809,4 +809,52 @@ describe('LiveAgentAdapter', () => {
       { role: 'user', text: 'Soften the snare velocity' },
     ]);
   });
+
+  it('unlocks a stuck execution when the Agent service restarts mid-turn', async () => {
+    const { bridge, dispatchAgent } = createFakeBridge();
+    const session = {
+      sessionId,
+      projectId,
+      createdAt: '2026-09-11T00:00:00.000Z',
+    };
+    dispatchAgent
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.active',
+          requestId: 'req-active',
+          session,
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.listed',
+          requestId: 'req-list',
+          sessions: [session],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: 'req-send',
+          executionId,
+        },
+      });
+
+    const adapter = createLiveAgentAdapter({ projectId, bridge });
+    await adapter.initialize();
+    await adapter.sendMessage('Write a Bb melody motif');
+    expect(adapter.getState().isExecuting).toBe(true);
+
+    await adapter.reconcileServiceState('restarting');
+    expect(adapter.getState().isExecuting).toBe(false);
+    expect(adapter.getState().activeExecutionId).toBeNull();
+    expect(adapter.getState().error?.code).toBe('AGENT_PROCESS_RESTARTED');
+    expect(adapter.getState().messages).toEqual([
+      { role: 'user', text: 'Write a Bb melody motif' },
+    ]);
+  });
 });

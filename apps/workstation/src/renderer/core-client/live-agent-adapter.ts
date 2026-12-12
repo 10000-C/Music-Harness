@@ -10,6 +10,7 @@ import type {
   TaskId,
 } from '@agent-music/contracts';
 import type { DesktopBridge } from '../../shared/desktop-bridge.js';
+import type { ServiceState } from '../../shared/service-status.js';
 
 export interface LiveAgentState {
   readonly projectId: ProjectId;
@@ -41,6 +42,7 @@ export interface LiveAgentAdapter {
     task?: { taskId: TaskId; candidateId: CandidateId },
     options?: { readonly onQueued?: () => void },
   ): Promise<boolean>;
+  reconcileServiceState(agentStatus: ServiceState): Promise<void>;
   cancel(): Promise<void>;
   dispose(): void;
 }
@@ -483,6 +485,74 @@ export const createLiveAgentAdapter = ({
     }
   };
 
+  const failInterruptedExecution = (): void => {
+    const current = readState();
+    if (!current.isExecuting) return;
+    earlyExecutionEvents.length = 0;
+    const partial = current.streamingText.trim();
+    const updatedMessages =
+      partial.length > 0
+        ? [...current.messages, { role: 'assistant' as const, text: partial }]
+        : current.messages;
+    setState({
+      isExecuting: false,
+      activeExecutionId: null,
+      streamingText: '',
+      messages: updatedMessages,
+      error: {
+        code: 'AGENT_PROCESS_RESTARTED',
+        message:
+          'The Agent service restarted while starting this turn. Send your request again.',
+      },
+    });
+  };
+
+  const reconcileServiceState = async (
+    agentStatus: ServiceState,
+  ): Promise<void> => {
+    if (isDisposed()) return;
+    if (
+      agentStatus === 'restarting' ||
+      agentStatus === 'failed' ||
+      agentStatus === 'stopped'
+    ) {
+      failInterruptedExecution();
+      return;
+    }
+    if (agentStatus !== 'ready') return;
+
+    const snapshotBefore = readState();
+    if (snapshotBefore.activeSession === null) {
+      await initialize();
+      return;
+    }
+    if (
+      !snapshotBefore.isExecuting ||
+      snapshotBefore.activeExecutionId === null
+    ) {
+      return;
+    }
+    const checkedExecutionId = snapshotBefore.activeExecutionId;
+    try {
+      const outcome = await bridge.dispatchAgent({
+        type: 'agent.execution.state',
+        requestId: createRequestId('exec-state'),
+        projectId: snapshotBefore.projectId,
+      });
+      if (isDisposed()) return;
+      if (
+        outcome.ok &&
+        outcome.result.type === 'agent.execution.stateReported' &&
+        !outcome.result.running &&
+        readState().activeExecutionId === checkedExecutionId
+      ) {
+        failInterruptedExecution();
+      }
+    } catch {
+      // Ignore transient query errors; next snapshot update will retry.
+    }
+  };
+
   const waitForExecutionSettled = (): Promise<void> => {
     if (!state.isExecuting) return Promise.resolve();
     return new Promise<void>((resolve) => {
@@ -522,6 +592,7 @@ export const createLiveAgentAdapter = ({
     createSession,
     openSession,
     sendMessage,
+    reconcileServiceState,
     cancel,
     dispose,
   };

@@ -1131,14 +1131,11 @@ const LiveProjectWorkspace = () => {
   }, [project?.projectId, project?.state]);
 
   useEffect(() => {
-    if (project?.state !== 'ready' || serviceSnapshot?.agent !== 'ready') {
+    if (project?.state !== 'ready' || serviceSnapshot === null) {
       return;
     }
-    const adapter = agentAdapter.current;
-    if (adapter !== null && adapter.getState().activeSession === null) {
-      void adapter.initialize();
-    }
-  }, [project?.projectId, project?.state, serviceSnapshot?.agent]);
+    void agentAdapter.current?.reconcileServiceState(serviceSnapshot.agent);
+  }, [project?.projectId, project?.state, serviceSnapshot]);
 
   useEffect(() => {
     exportAbortController.current?.abort();
