@@ -1,5 +1,5 @@
 import { Sequencer, WorkletSynthesizer } from 'spessasynth_lib';
-import type { MIDIController } from 'spessasynth_core';
+import { BasicMIDI, type MIDIController } from 'spessasynth_core';
 import type {
   PlaybackCompilation,
   Tick,
@@ -11,7 +11,7 @@ import type { Unsubscribe } from './types.js';
 
 export interface SpessaSynthSnapshot {
   readonly compilation: PlaybackCompilation;
-  readonly midiBuffer: ArrayBuffer;
+  readonly midi: BasicMIDI;
   readonly channels: ReadonlyMap<TrackId, number>;
 }
 
@@ -60,13 +60,23 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
         throw new Error('Invalid MIDI channel.');
       channels.set(track.trackId, track.channel);
     }
+    const midi = BasicMIDI.fromArrayBuffer(
+      Uint8Array.from(compilation.midiDocument.fileBytes).buffer,
+      'playback.mid',
+    );
+    // SpessaSynth ignores trailing rests and rejects zero-duration songs without answering getMIDI.
+    if (midi.lastVoiceEventTick < compilation.totalTicks) {
+      midi.lastVoiceEventTick = compilation.totalTicks;
+      midi.duration = midi.midiTicksToSeconds(compilation.totalTicks);
+      midi.loop.end = compilation.totalTicks;
+    }
+    if (!Number.isFinite(midi.firstNoteOn)) {
+      midi.firstNoteOn = 0;
+      midi.loop.start = 0;
+    }
     await Promise.resolve();
     signal.throwIfAborted();
-    return {
-      compilation,
-      midiBuffer: Uint8Array.from(compilation.midiDocument.fileBytes).buffer,
-      channels,
-    };
+    return { compilation, midi, channels };
   }
 
   async loadSnapshot(snapshot: SpessaSynthSnapshot): Promise<void> {
@@ -74,9 +84,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
     const seq = this.#sequencer;
     if (seq === null) throw new Error('Sequencer unavailable.');
     seq.pause();
-    seq.loadNewSongList([
-      { binary: copyBuffer(snapshot.midiBuffer), fileName: 'playback.mid' },
-    ]);
+    seq.loadNewSongList([snapshot.midi]);
     await seq.getMIDI();
     this.#assertLive();
     this.#channels.clear();

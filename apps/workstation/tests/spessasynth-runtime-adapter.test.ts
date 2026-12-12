@@ -11,6 +11,9 @@ import {
   compileComposition,
 } from '../src/core/composition/index.js';
 
+import { createInitialComposition } from '../src/core/project/initial-composition.js';
+import { BasicMIDI } from 'spessasynth_core';
+
 const mock = vi.hoisted(() => ({
   synths: [] as unknown[],
   sequencers: [] as unknown[],
@@ -28,6 +31,7 @@ interface SynthState {
 }
 
 interface SequencerState {
+  readonly loaded: BasicMIDI[];
   currentTime: number;
 }
 
@@ -79,15 +83,20 @@ vi.mock('spessasynth_lib', () => {
   class Sequencer {
     currentTime = 0;
     playing = false;
-    readonly loaded: ArrayBuffer[] = [];
+    readonly loaded: BasicMIDI[] = [];
 
     constructor() {
       mock.sequencers.push(this);
     }
 
-    loadNewSongList(songs: readonly { binary: ArrayBuffer }[]): void {
+    loadNewSongList(
+      songs: readonly (BasicMIDI | { binary: ArrayBuffer })[],
+    ): void {
       const song = songs[0];
-      if (song !== undefined) this.loaded.push(song.binary);
+      if (song !== undefined)
+        this.loaded.push(
+          'binary' in song ? BasicMIDI.fromArrayBuffer(song.binary) : song,
+        );
     }
 
     async getMIDI(): Promise<void> {}
@@ -190,6 +199,24 @@ afterEach(() => {
 });
 
 describe('SpessaSynthRuntimeAdapter', () => {
+  it('loads a one-bar silent Current with a finite duration without adding notes', async () => {
+    const adapter = createAdapter();
+    const empty = compileComposition(createInitialComposition()).playback;
+    const bytes = Array.from(empty.midiDocument.fileBytes);
+    await adapter.loadSnapshot(await build(adapter, empty));
+    const song = sequencerAt(0)?.loaded[0];
+    expect(song?.duration).toBe(2);
+    expect(song?.firstNoteOn).toBe(0);
+    expect(song?.loop).toMatchObject({ start: 0, end: 3840 });
+    expect(
+      song?.tracks
+        .flatMap((track) => track.events)
+        .filter((event) => (event.statusByte & 0xf0) === 0x90),
+    ).toEqual([]);
+    expect(Array.from(empty.midiDocument.fileBytes)).toEqual(bytes);
+    await adapter.dispose();
+  });
+
   it('keeps track/channel routing inside each snapshot and isolates track controls', async () => {
     const context = new MockAudioContext();
     const adapter = createAdapter(context);
