@@ -316,7 +316,7 @@ S1–S3 保留六轨，内置 42 个 FluidR3 GM 预设。鼓轨使用 6 套鼓�
 - 音量、明亮度和声像均为 0–127 的绝对值，默认为 100、64、64。Mute 和 Solo 仅监听，不写入项目或导出。
 - 用户本地即时预听，撤销草稿不影响已有候选。保存草稿生成候选检查点；如果已有 Ready 候选，则在该检查点上继续。接受和拒绝作用于整个候选。
 - Agent 的整轨音色修改必须获得对应轨道的 `wholeProject` 授权。`timeRange` 不授予整轨修改权。`soundOnly` 任务不得修改 ABC 或曲长。
-- 效果器链、自定义 DSP 和音色自动化尚未实现。
+- 每轨可按顺序挂载最多 8 个内置音频效果器，可旁路、排序和保存本机预设。WAV 包含效果，Standard MIDI 只保留乐器和 MIDI 控制。自定义 DSP 和音色自动化尚未实现。
 
 ---
 
@@ -570,7 +570,7 @@ P0 不保证：
 
 ## 9. MCP Tool List
 
-工作台向 Agent 暴露 14 个高层工具：
+工作台向 Agent 暴露 16 个高层工具：
 
 1. `getTaskContext`：读取当前项目、Candidate、Task Scope、能力和状态；
 2. `getScopedComposition`：读取 Scope 内 Canonical ABC 和必要的只读上下文；
@@ -585,14 +585,16 @@ P0 不保证：
 11. `listSoundOptions`：列出可用预设，可按轨道筛选；
 12. `getTrackSound`：读取已授权轨道的配置；
 13. `updateTrackSound`：修改预设或明亮度；
-14. `updateTrackMix`：修改音量或声像。
+14. `updateTrackMix`：修改音量或声像；
+15. `listEffectOptions`：列出内置效果器、参数和工厂预设；
+16. `setTrackEffects`：替换已授权整轨的音频效果器链。
 
 Agent 不获得以下工具：
 
 - Accept / Reject Candidate；
 - 播放、暂停和 Current/Candidate 切换；
 - 轨道增删、复制、排序或角色替换；
-- 任意效果器和插件写入；
+- 自定义 DSP 和插件写入；
 - 文件、Git 或 openDAW 底层对象访问。
 
 `replaceScopedMusic` 直接接收 ABC 片段。结构化 MusicPatch 仅作为 Music Core 内部事务表示，不要求 Agent 构造第二套编曲格式。
@@ -797,7 +799,7 @@ A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A
 
 ### 14.1 P1
 
-- Agent 效果器链与音色宏；
+- Agent 自定义效果器与音色宏；
 - 整曲 Stems 导出；
 - 最近项目列表；
 - 已完整验证 Candidate 的异常恢复；

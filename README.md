@@ -19,9 +19,20 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 3. Select **Save as candidate**. If a candidate already exists, select **Candidate** before editing and use **Update candidate**. This preserves its arrangement. Compare **Current** and **Candidate** at the same playhead position.
 4. **Apply to Current** saves all proposed changes together. **Discard** drops the entire candidate. Exports and Save As use the accepted Current only.
 
-Try asking Codex: “Switch just the guitar to nylon, reduce its volume by 20%, and leave all notes alone.” Sound-only plans use `soundOnly: true` and `wholeProject` with only the selected track IDs. The four tools are `listSoundOptions`, `getTrackSound`, `updateTrackSound`, and `updateTrackMix`.
+Try asking Codex: “Switch just the guitar to nylon, reduce its volume by 20%, and leave all notes alone.” Sound-only plans use `soundOnly: true` and `wholeProject` with only the selected track IDs. The instrument and mix tools are `listSoundOptions`, `getTrackSound`, `updateTrackSound`, and `updateTrackMix`.
 
 Old projects with no sound file use the original defaults without changing the checkout on open. The first accepted sound change adds the file. External MIDI players can interpret CC7, CC74, and CC10 differently. Use WAV to share the rendered sound.
+
+## Add audio effects
+
+1. Select a track and open **Effects**. Use **Add effect** for one insert or choose a factory preset to replace the chain. Each track supports up to eight inserts, processed left to right.
+2. Select an insert to edit its controls. Use the arrows to move it. **Bypass** keeps the settings but removes the processor from the signal path. **Reset** restores that insert’s defaults. **Instrument** returns to the sound controls.
+3. **Save preset** stores a named copy of the chain in this desktop profile for other projects. It does not save the track. Use **Save as candidate** and **Apply to Current** to commit the sound to the project.
+4. Export **Full mix WAV** for the processed audio. Standard MIDI retains notes, instruments and MIDI controls, not audio inserts.
+
+Try “Add a subtle chorus followed by a small room reverb on the guitar, without changing any notes.” Codex can inspect `listEffectOptions` and `getTrackSound`, then use `setTrackEffects` to propose the complete ordered chain. Personal presets stay local. [Effect definitions and examples](docs/product/effect-library-sound-design.md) describe how presets are stored.
+
+To check the real audio processors, run `pnpm --filter @agent-music/workstation exec node scripts/check-effects.mjs`. The check renders each insert in Electron and compares bypass, effect order and tails using PCM samples.
 
 ## Default instruments
 

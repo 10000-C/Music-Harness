@@ -52,7 +52,7 @@
 | ADR-017 | Section | P0 不存在 Section 领域模型或 UI 功能。 |
 | ADR-018 | 时间 | P0 使用项目固定 PPQ=960 的整数 Tick，不静默量化。 |
 | ADR-019 | 稳定 ID | P0 只持久化项目 ID 和固定 Track ID，不持久化 Note/MIDI/Runtime ID。 |
-| ADR-020 | 音色权限 | 音色与混音仅限获准的整轨。插件和效果器链暂不开放。 |
+| ADR-020 | 音色权限 | 音色与混音仅限获准的整轨。内置效果器可用，第三方插件暂不开放。 |
 | ADR-021 | 项目文件 | Git 跟踪 `project.json`、`composition.abc` 和 `sound-config.json`。 |
 | ADR-022 | MCP 进程 | MCP Server 位于 Music Core Utility Process。 |
 | ADR-023 | MCP Transport | 使用只监听 localhost 的 Streamable HTTP；P0 不实现 stdio Bridge。 |
@@ -297,7 +297,7 @@ P0 不存在：
 
 ### 6.1.1 轨道音色配置
 
-`sound-config.json` 包含 `formatVersion: 1`、`libraryVersion: "fluidr3-gm@1"` 和按六个固定轨道 ID 索引的 `tracks`。每轨有 `presetId`、`volume`、`brightness`、`pan`。预设及默认值见 `packages/contracts/src/sound.ts`。工程不保存采样、插件路径或播放器对象。
+`sound-config.json` 包含 `formatVersion: 1`、`libraryVersion: "fluidr3-gm@1"` 和按六个固定轨道 ID 索引的 `tracks`。每轨有 `presetId`、`volume`、`brightness`、`pan` 和可选的 `effects` 数组。见[效果器链格式](../product/effect-library-sound-design.md)。预设及默认值见 `packages/contracts/src/sound.ts`。工程不保存采样、插件路径或播放器对象。
 
 旧版本缺少音色文件时使用内存默认值，不在打开时补写。若文件损坏、版本不支持或预设与轨道不兼容，拒绝加载。另存为仅取 Current。首次接受音色改动时，将配置与乐谱作为同一次 Git 提交的一部分；提交失败须恢复旧索引及文件，包括旧版本没有音色文件的情况。
 
@@ -1015,14 +1015,16 @@ Validation 对 Agent 的错误输出必须保持 bounded 且可修复：
 - Play / Pause / Preview Switch；
 - Git、文件或导出路径；
 - Track 结构修改；
-- 自定义 DSP 及效果器链。
+- 自定义 DSP 及插件装载。
 
 S1–S3 提供以下工具，写入必须为 `wholeProject` 中授权的轨道：
 
 - `listSoundOptions`；
 - `getTrackSound`；
 - `updateTrackSound`；
-- `updateTrackMix`。
+- `updateTrackMix`；
+- `listEffectOptions`；
+- `setTrackEffects`。
 
 ---
 

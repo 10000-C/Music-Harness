@@ -1,5 +1,24 @@
 # Effect Library 音色方案
 
+## E1 至 E3 的实现
+
+每条轨道的 `sound-config.json` 配置可以包含 `effects`。数组按信号流顺序排列，最多 8 个插槽，允许同类效果重复出现。旧工程缺少该字段时按空链处理。`id` 包含版本号，`params` 仅保存绝对整数值，省略参数使用该版本的默认值。`bypass` 默认为 `false`。示例：
+
+```json
+{
+  "effects": [
+    { "id": "chorus@1", "params": { "depth": 6 } },
+    { "id": "reverb@1", "params": { "mix": 18 } }
+  ]
+}
+```
+
+- 内置 EQ、压缩、混响、延迟、合唱、饱和、失真和滤波。参数范围和六组预设见 `packages/contracts/src/effects.ts`。混响使用 [Freeverb 1.1.2](https://github.com/livejs/freeverb)，随应用分发 MIT 许可。其他处理用 Chromium 的 Web Audio 节点组合。
+- 个人预设保存在本机应用的 `localStorage`。选择预设会把整条链复制到草稿。覆盖或删除库中的预设不影响已接受的工程。预设库不保存乐器、音符或混音控制，也不随工程同步。
+- `listEffectOptions` 列出内置效果、控制范围和工厂预设。`getTrackSound` 读取目标轨。`setTrackEffects` 只允许在 `wholeProject` 授权的目标轨上替换完整数组，空数组清空链。只调效果时使用 `soundOnly: true`。不接受任意代码、模型或文件路径。
+- 实时播放仅替换对应 MIDI 通道的直通信号，保留 SpessaSynth 原有的公共效果返回。WAV 从已接受版本读取同一组参数，使用 `processSplit` 分离有活动插槽的轨道，再通过 `OfflineAudioContext` 运行同一效果图。未启用效果时沿用原导出路径。共享返回与合唱调制的相位可能不同，不保证逐采样一致。
+- 效果分轨缓冲总额上限为 512 MiB。超过预算时导出失败，不回退成无效果的文件。除音源的两秒释放时间外，延迟链最多额外渲染 30 秒，其他链最多额外渲染 5 秒，末尾静音会裁掉。Standard MIDI 不包含音频效果。
+
 ## 产品概念
 
 音色系统由 **Instrument** 和 **Effect Chain** 两部分组成。
