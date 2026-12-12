@@ -55,6 +55,42 @@ describe('Composition Pipeline derived outputs', () => {
     ).toHaveLength(4);
   });
 
+  it('selects the GM bank and each instrument before the first note on its own channel', () => {
+    const { playback } = compileComposition(
+      canonicalizeExternalAbc(composition('C4 |')),
+    );
+    const midi = parseMidi(playback.midiDocument.fileBytes);
+    const expected = [
+      [9, 0],
+      [0, 33],
+      [1, 27],
+      [2, 0],
+      [3, 48],
+      [4, 73],
+    ] as const;
+    expect(midi.tracks.slice(1)).toHaveLength(expected.length);
+    expected.forEach(([channel, programNumber], index) => {
+      expect(midi.tracks[index + 1]?.slice(1, 5)).toMatchObject([
+        {
+          type: 'controller',
+          channel,
+          controllerType: 0,
+          value: 0,
+          deltaTime: 0,
+        },
+        {
+          type: 'controller',
+          channel,
+          controllerType: 32,
+          value: 0,
+          deltaTime: 0,
+        },
+        { type: 'programChange', channel, programNumber, deltaTime: 0 },
+        { type: 'noteOn', channel, noteNumber: 60, deltaTime: 0 },
+      ]);
+    });
+  });
+
   it('builds openDAW-independent timeline clips and preserves trailing rests', () => {
     const source = canonicalizeExternalAbc(
       composition('C D z2 | E F G A | z4 |'),

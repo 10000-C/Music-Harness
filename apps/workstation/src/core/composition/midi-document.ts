@@ -13,7 +13,7 @@ import {
 import type { CanonicalAbcCompilation } from './composition-types.js';
 import { createMidiTempoFromBpm } from './midi-tempo.js';
 
-const TRACK_CHANNELS = [9, 0, 1, 2, 3, 4] as const;
+import { trackInstruments } from '../../shared/track-instruments.js';
 
 type WithoutDelta<T> = T extends unknown ? Omit<T, 'deltaTime'> : never;
 type MidiEventInput = WithoutDelta<MidiEvent>;
@@ -174,7 +174,7 @@ const createSemanticTrack = (
 
   return {
     trackId,
-    channel: TRACK_CHANNELS[trackIndex] ?? trackIndex,
+    channel: trackInstruments[trackId].channel,
     notes,
   };
 };
@@ -188,6 +188,35 @@ const createMidiTrackEvents = (
       tick: 0,
       order: 0,
       event: { meta: true, type: 'trackName', text: track.trackId },
+    },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType: 0,
+        value: 0,
+      },
+    },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'controller',
+        channel: track.channel,
+        controllerType: 32,
+        value: 0,
+      },
+    },
+    {
+      tick: 0,
+      order: 0,
+      event: {
+        type: 'programChange',
+        channel: track.channel,
+        programNumber: trackInstruments[track.trackId].program,
+      },
     },
   ];
 
