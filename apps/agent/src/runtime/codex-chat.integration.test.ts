@@ -157,6 +157,10 @@ it('resumes A after B and a service restart without leaking B or local skills in
     expect(second?.includes('first response')).toBe(false);
     expect(resumed?.includes('first response')).toBe(true);
     expect(resumed?.includes('private B')).toBe(false);
+    const latestPrompt = JSON.stringify(fake.requests[2]?.input.at(-1));
+    expect(latestPrompt).toContain('No confirmed Task for this turn');
+    expect(latestPrompt).toContain('wholeProject with all six tracks');
+    expect(latestPrompt).toContain('Continue.');
     await store.write({ ...settings, provider: 'local' });
     expect(await send(a, 'Try local.')).toMatchObject({
       text: 'local response',

@@ -234,6 +234,11 @@ const executionInstructions = (
       `allowedOperations: ${taskContext.allowedOperations.join(', ')}`,
       'Use only this A3-authoritative Task context when constructing Task-bound MCP execution envelopes.',
     );
+  } else {
+    instructions.push(
+      'No confirmed Task for this turn. For an edit, start a fresh submitGenerationPlan with a new operationId. Do not reuse previous task envelopes or script variables.',
+      'To append bars, request wholeProject with all six tracks, read the current endTick, then resizeComposition to the absolute targetMeasureCount. Re-read the new range and write only the appended bars unless earlier edits were requested.',
+    );
   }
   if (validation !== undefined) {
     instructions.push(repairInstructions(validation));

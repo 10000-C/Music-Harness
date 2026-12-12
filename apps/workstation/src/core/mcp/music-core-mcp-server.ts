@@ -134,7 +134,7 @@ const registerTools = (
     server,
     host,
     'getScopedComposition',
-    'Read Canonical composition content inside the authorized Task Scope. Optionally provide targetScope to read a smaller sub-scope; targetScope must be contained by the authorized Task Scope. Returned tracks[].abc values are canonical voice-body fragments and are the formatting reference for replaceScopedMusic.',
+    'Read Canonical composition content inside the authorized Task Scope. context.defaultLength is the ABC L: unit. Use context.ppq and context.ticksPerMeasure to count durations. Optionally provide targetScope to read a smaller sub-scope; targetScope must be contained by the authorized Task Scope. Returned tracks[].abc values are canonical voice-body fragments and are the formatting reference for replaceScopedMusic.',
     envelopeSchema.extend({ targetScope: scopeSchema.optional() }),
   );
   const generationPlanSchema = z.object({
@@ -205,7 +205,7 @@ const registerTools = (
     server,
     host,
     'replaceScopedMusic',
-    'Replace musical content only inside the authorized existing Scope. Each replacements[].abc is one track voice-body fragment only: never include X:/T:/M:/L:/Q:/K:/V: document headers or [V:...] markers. Follow getScopedComposition tracks[].abc as the canonical formatting example. ABC accidentals precede pitches (^F, _B, =C; do not use F# or Bb). P0 fragment syntax supports notes/accidentals/octaves/durations, rests z, chords [CEG], bar |, end ties -, inline velocity [I:MIDI vol N] with integer N=1..127 immediately before a Note/Chord onset, and authorized inline [Q:1/4=N] or [K:...] directives only after tick 0. Initial Tempo uses updateMusicalProperties; initial Key remains the K: header. A timeRange replacement must preserve exact duration. For long-form generation, first use resizeComposition(targetMeasureCount), then fill bounded timeRange chunks. wholeProject replacement remains available for genuine whole-song rewrites. If VALIDATION_FAILED reports ABC_NOT_CANONICAL with phase=currentComposition, retrying a different fragment cannot repair the existing Candidate preflight failure.',
+    'Replace musical content only inside the authorized existing Scope. Each replacements[].abc is one track voice-body fragment only: never include X:/T:/M:/L:/Q:/K:/V: document headers or [V:...] markers. Follow getScopedComposition tracks[].abc as the canonical formatting example. ABC accidentals precede pitches (^F, _B, =C; do not use F# or Bb). P0 fragment syntax supports notes/accidentals/octaves/durations, rests z, chords [CEG], bar |, end ties -, inline velocity [I:MIDI vol N] with integer N=1..127 immediately before a Note/Chord onset, and authorized inline [Q:1/4=N] or [K:...] directives only after tick 0. Initial Tempo uses updateMusicalProperties; initial Key remains the K: header. Each timeRange fragment must fill endTick minus startTick exactly. Count each bar separately, including rests. If replacement validation fails, read the full message and details.validation, correct the fragment and retry within the authorized range. Do not truncate errors. For long-form generation, first use resizeComposition(targetMeasureCount), then fill bounded timeRange chunks. wholeProject replacement remains available for genuine whole-song rewrites. If VALIDATION_FAILED reports ABC_NOT_CANONICAL with phase=currentComposition, retrying a different fragment cannot repair the existing Candidate preflight failure.',
     z.object({
       envelope: envelopeSchema,
       targetScope: scopeSchema.optional(),
