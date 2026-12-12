@@ -1,5 +1,10 @@
 import {
   SOUND_PRESETS,
+  EFFECTS,
+  FACTORY_CHAINS,
+  MAX_TRACK_EFFECTS,
+  isEffectChain,
+  FILTER_MODES,
   TRACK_IDS,
   isTaskExecutionEnvelope,
   isTrackSoundPatch,
@@ -25,6 +30,8 @@ import type {
 export const P0_MCP_TOOL_NAMES = [
   'getTaskContext',
   'getScopedComposition',
+  'listEffectOptions',
+  'setTrackEffects',
   'listSoundOptions',
   'getTrackSound',
   'updateTrackSound',
@@ -84,6 +91,22 @@ const control = z.int().min(0).max(127);
 export const soundToolSchemas = {
   listSoundOptions: z.strictObject({ trackId: trackIdSchema.optional() }),
   getTrackSound: soundTarget,
+  listEffectOptions: z.strictObject({}),
+  setTrackEffects: soundTarget.extend({
+    effects: z
+      .array(
+        z.strictObject({
+          id: z.string(),
+          bypass: z.boolean().optional(),
+          params: z.record(z.string(), z.int()).optional(),
+        }),
+      )
+      .max(MAX_TRACK_EFFECTS)
+      .refine(isEffectChain, {
+        message:
+          'Use versioned effect IDs and integer controls within the bounds returned by listEffectOptions.',
+      }),
+  }),
   updateTrackSound: soundTarget
     .extend({ presetId: z.string().optional(), brightness: control.optional() })
     .refine(
@@ -219,6 +242,15 @@ export class MusicCoreToolHost {
               );
         return { presets };
       }
+      case 'listEffectOptions':
+        soundToolSchemas.listEffectOptions.parse(input);
+        return {
+          effects: EFFECTS,
+          presets: FACTORY_CHAINS,
+          filterModes: FILTER_MODES,
+          maxEffects: MAX_TRACK_EFFECTS,
+        };
+      case 'setTrackEffects':
       case 'getTrackSound':
       case 'updateTrackSound':
       case 'updateTrackMix': {

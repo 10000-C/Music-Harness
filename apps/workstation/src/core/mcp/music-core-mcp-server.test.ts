@@ -572,6 +572,15 @@ describe('MusicCoreMcpHttpServer', () => {
       ['updateTrackSound', { ...target, presetId: './file.sf3' }],
       ['updateTrackSound', { ...target, brightness: 128 }],
       ['updateTrackSound', { ...target, brightness: 70, volume: 12 }],
+      [
+        'setTrackEffects',
+        { ...target, effects: [{ id: 'delay@1', params: { feedback: 120 } }] },
+      ],
+      [
+        'setTrackEffects',
+        { ...target, effects: [{ id: 'reverb@1', path: 'file' }] },
+      ],
+      ['setTrackEffects', { ...target, effects: [{ id: 'eq@2' }] }],
       ['updateTrackMix', target],
       ['updateTrackMix', { ...target, volume: -1 }],
       ['updateTrackMix', { ...target, pan: 64.5 }],
@@ -581,6 +590,18 @@ describe('MusicCoreMcpHttpServer', () => {
     const valid = [
       ['submitGenerationPlan', plan],
       ['listSoundOptions', {}],
+      ['listEffectOptions', {}],
+      [
+        'setTrackEffects',
+        {
+          ...target,
+          effects: [
+            { id: 'delay@1', params: { time: 400 } },
+            { id: 'filter@1', bypass: true },
+          ],
+        },
+      ],
+      ['setTrackEffects', { ...target, effects: [] }],
       ['getTrackSound', target],
       [
         'updateTrackSound',

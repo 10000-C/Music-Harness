@@ -575,6 +575,8 @@ export class CandidateTransaction
     return this.runOrdinaryMutation(envelope.taskId, async (lease) => {
       const { candidate, task } = await this.guardTaskEnvelope(envelope);
       this.assertMutationAllowed(task, 'updateTrackSound');
+      if (patch.effects !== undefined)
+        this.assertMutationAllowed(task, 'setTrackEffects');
       if (!task.scope.trackIds.includes(trackId))
         throw new CandidateError(
           'OPERATION_NOT_ALLOWED',
@@ -1264,7 +1266,7 @@ export class CandidateTransaction
     if (!soundOnly && hasAllTracks(scope))
       operations.push('updateMusicalProperties', 'resizeComposition');
     if (scope.type === 'wholeProject')
-      operations.push('updateTrackSound', 'updateTrackMix');
+      operations.push('updateTrackSound', 'updateTrackMix', 'setTrackEffects');
     return operations;
   }
 

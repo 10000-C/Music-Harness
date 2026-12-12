@@ -212,6 +212,7 @@ describe('CandidateTransaction lifecycle', () => {
     expect(task.allowedOperations).toEqual([
       'updateTrackSound',
       'updateTrackMix',
+      'setTrackEffects',
     ]);
     await expect(
       transaction.applyScopedMusicChange({
@@ -344,6 +345,7 @@ describe('CandidateTransaction lifecycle', () => {
       'resizeComposition',
       'updateTrackSound',
       'updateTrackMix',
+      'setTrackEffects',
     ]);
     expect(task).not.toHaveProperty('userIntent');
     expect(task).not.toHaveProperty('modelConfigurationId');
@@ -464,6 +466,7 @@ describe('CandidateTransaction authorization', () => {
       'replaceScopedMusic',
       'updateTrackSound',
       'updateTrackMix',
+      'setTrackEffects',
     ]);
 
     const timed = createHarness();
@@ -489,6 +492,7 @@ describe('CandidateTransaction authorization', () => {
       'resizeComposition',
       'updateTrackSound',
       'updateTrackMix',
+      'setTrackEffects',
     ]);
   });
 

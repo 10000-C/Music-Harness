@@ -78,6 +78,7 @@ const isTaskContextView = (value: unknown): value is TaskContextView => {
         'resizeComposition',
         'updateTrackSound',
         'updateTrackMix',
+        'setTrackEffects',
       ].includes(operation as string),
     ) ||
     !Array.isArray(value.trackIds) ||

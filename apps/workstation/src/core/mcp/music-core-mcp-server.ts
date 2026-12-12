@@ -137,6 +137,20 @@ const registerTools = (
   registerJsonTool(
     server,
     host,
+    'listEffectOptions',
+    'List built-in audio inserts, versioned IDs, integer controls (min/max/initial), filter modes by zero-based index and reusable preset chains.',
+    soundToolSchemas.listEffectOptions,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'setTrackEffects',
+    'Replace the complete ordered audio insert chain on one authorized wholeProject track. Read getTrackSound first and preserve unrelated inserts. Use listEffectOptions IDs and absolute params. Missing params use defaults. bypass:true disables a slot, [] clears all. No note changes.',
+    soundToolSchemas.setTrackEffects,
+  );
+  registerJsonTool(
+    server,
+    host,
     'listSoundOptions',
     'List studio presets. Pass a trackId for compatible presets only, recommended group first. Use presets[].id as presetId; drums and pitched instruments cannot be interchanged.',
     soundToolSchemas.listSoundOptions,

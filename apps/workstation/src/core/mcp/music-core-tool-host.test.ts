@@ -225,6 +225,31 @@ describe('MusicCoreToolHost operations', () => {
     });
   });
 
+  it('lists insert controls and passes an idempotent complete chain through the sound transaction', async () => {
+    const { host, mocks } = makeHarness();
+    await expect(host.call('listEffectOptions', {})).resolves.toMatchObject({
+      effects: { 'eq@1': { label: 'EQ' } },
+      maxEffects: 8,
+    });
+    const target = { envelope, trackId: 'track.guitar' };
+    const effects = [
+      { id: 'filter@1', params: { cutoff: 3200 } },
+      { id: 'reverb@1' },
+    ];
+    for (let i = 0; i < 2; i++)
+      await host.call('setTrackEffects', { ...target, effects });
+    expect(mocks.updateTrackSound).toHaveBeenLastCalledWith({
+      ...target,
+      patch: { effects },
+    });
+    await expect(host.call('getTrackSound', target)).resolves.toMatchObject({
+      effects,
+      volume: 100,
+      presetId: 'clean-guitar',
+    });
+    expect(mocks.applyScopedMusicChange).not.toHaveBeenCalled();
+  });
+
   it('sets absolute guitar controls without overwriting omitted settings or compounding retries', async () => {
     const { host, mocks } = makeHarness();
     const target = { envelope, trackId: 'track.guitar' };

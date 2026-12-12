@@ -11,6 +11,8 @@ import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 const toolLabels: Readonly<Record<string, string>> = {
   getTaskContext: 'Read edit scope',
   getScopedComposition: 'Read arrangement',
+  listEffectOptions: 'Browse effects and presets',
+  setTrackEffects: 'Update track effects',
   listSoundOptions: 'Browse instrument presets',
   getTrackSound: 'Read track sound and mix',
   updateTrackSound: 'Adjust instrument and brightness',

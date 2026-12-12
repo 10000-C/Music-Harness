@@ -71,7 +71,8 @@ const isTaskContextView = (value: unknown): value is TaskContextView =>
       operation === 'updateMusicalProperties' ||
       operation === 'resizeComposition' ||
       operation === 'updateTrackSound' ||
-      operation === 'updateTrackMix',
+      operation === 'updateTrackMix' ||
+      operation === 'setTrackEffects',
   ) &&
   hasCanonicalTrackIds(value.trackIds) &&
   typeof value.createdAt === 'string' &&

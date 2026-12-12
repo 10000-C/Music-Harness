@@ -24,7 +24,8 @@ export type CandidateOperation =
   | 'updateMusicalProperties'
   | 'resizeComposition'
   | 'updateTrackSound'
-  | 'updateTrackMix';
+  | 'updateTrackMix'
+  | 'setTrackEffects';
 
 export interface TaskExecutionEnvelope {
   readonly taskId: TaskId;
