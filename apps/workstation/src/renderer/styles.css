@@ -3881,7 +3881,7 @@ select {
   text-overflow: ellipsis;
 }
 .tone-console__editor.fx-rack {
-  grid-template-rows: 32px repeat(3, 30px);
+  grid-template-rows: 32px repeat(3, 34px);
   max-height: min(32vh, 280px);
   overflow-y: auto;
 }
@@ -3969,7 +3969,36 @@ select {
 .fx-rack__empty strong {
   color: var(--text-primary);
 }
-@container (max-width:600px) {
+@container (min-width:480px) and (max-width:600px) {
+  .tone-console__editor.fx-rack {
+    grid-template-columns: 205px minmax(0, 1fr);
+    column-gap: 10px;
+    padding-inline: 10px;
+  }
+  .fx-rack__device {
+    gap: 1px;
+  }
+  .fx-rack__device button,
+  .fx-rack__buttons button,
+  .fx-rack .tone-console__row button {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  .fx-rack__param {
+    grid-template-columns: 68px minmax(0, 1fr) 58px;
+  }
+  .tone-console__header {
+    padding-inline: 10px;
+  }
+  .tone-console__actions button {
+    min-width: 36px;
+    padding-inline: 7px;
+  }
+  .tone-console__instrument {
+    width: 96px;
+  }
+}
+@container (max-width:479px) {
   .tone-console__editor.fx-rack {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 32px auto repeat(3, 30px);
