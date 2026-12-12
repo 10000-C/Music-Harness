@@ -44,7 +44,10 @@ import {
   createSourceAwarePlaybackAdapter,
   type SourceAwarePlaybackAdapter,
 } from './opendaw-runtime/index.js';
-import type { PlaybackCommand } from './opendaw-runtime/types.js';
+import type {
+  PlaybackCommand,
+  RuntimeSource,
+} from './opendaw-runtime/types.js';
 import {
   createAbcjsWavRenderer,
   createCurrentExportAdapter,
@@ -843,13 +846,6 @@ const DemoApp = () => {
 const liveRequestId = (action: string): string =>
   `project-${action}-${crypto.randomUUID()}`;
 
-const unavailableCandidateAudition = (
-  notify: (message: string) => void,
-): void => {
-  // A Candidate playback bundle has not crossed the trusted Core boundary.
-  notify('Candidate audition is unavailable: no compiled playback yet.');
-};
-
 const displayName = (projectPath: string): string =>
   projectPath.split(/[\\/]/u).filter(Boolean).at(-1) ?? projectPath;
 
@@ -1050,6 +1046,9 @@ const LiveProjectWorkspace = () => {
   }, [
     runtimeState?.activeSource?.kind,
     runtimeState?.activeSource?.revision,
+    runtimeState?.activeSource?.kind === 'candidate'
+      ? runtimeState.activeSource.candidateId
+      : null,
     project?.state,
     project?.projectId,
   ]);
@@ -1179,6 +1178,15 @@ const LiveProjectWorkspace = () => {
     if (outcome.status === 'failed') setMessage(outcome.failure.message);
   }, []);
 
+  const loadPlaybackSource = useCallback(async (source: RuntimeSource) => {
+    const adapter = playbackAdapter.current;
+    if (!adapter) return;
+    const result = await adapter.load(source);
+    if (playbackAdapter.current !== adapter || result.status === 'stale')
+      return;
+    if (result.status === 'failed') setMessage(result.failure.message);
+  }, []);
+
   const resolveCandidate = useCallback(
     async (resolution: 'accept' | 'reject') => {
       const adapter = candidateAdapter.current;
@@ -1198,7 +1206,7 @@ const LiveProjectWorkspace = () => {
         } else {
           setMessage('Candidate discarded. Current is unchanged.');
           if (project?.state === 'ready') {
-            void playbackAdapter.current?.update({
+            await loadPlaybackSource({
               kind: 'current',
               revision: project.currentRevision,
             });
@@ -1214,7 +1222,7 @@ const LiveProjectWorkspace = () => {
         setBusy(false);
       }
     },
-    [candidateState?.status, project],
+    [candidateState?.status, project, loadPlaybackSource],
   );
 
   const dispatch = useCallback(async (command: ProjectCommand) => {
@@ -1397,7 +1405,8 @@ const LiveProjectWorkspace = () => {
       ? 'Choose a project folder to begin'
       : `Current · ${project.currentRevision.slice(0, 8)}`;
   const playback = runtimeState;
-  const playable = timeline !== null && playback?.activeSource !== null;
+  const playable = timeline !== null && playback?.activeSource != null;
+  const previewingCandidate = playback?.activeSource?.kind === 'candidate';
   const mutedTrackIds = new Set(playback?.mutedTrackIds ?? []);
   const soloTrackIds = new Set(playback?.soloTrackIds ?? []);
   const bpm = timeline?.tempoMap[0]?.bpm ?? 0;
@@ -1519,7 +1528,9 @@ const LiveProjectWorkspace = () => {
             project === null
               ? 'Project needed'
               : project.state === 'ready'
-                ? 'Current · Clean'
+                ? previewingCandidate
+                  ? 'Candidate · Preview'
+                  : 'Current · Clean'
                 : 'Recovery required'
           }
           statusTone={
@@ -1741,50 +1752,26 @@ const LiveProjectWorkspace = () => {
                   <CandidateStage
                     title="Candidate ready to review"
                     details={undefined}
-                    previewingCandidate={
-                      runtimeState?.activeSource?.kind === 'candidate'
-                    }
+                    previewingCandidate={previewingCandidate}
+                    busy={busy}
                     candidateAuditionAvailable={
-                      !busy && candidateState.candidatePlaybackSnapshot !== null
+                      candidateState.candidatePlaybackSnapshot !== null
                     }
-                    candidateAcceptanceAvailable={!busy}
                     onReviewCurrent={() => {
-                      void (async () => {
-                        if (project.state === 'ready') {
-                          const outcome = await playbackAdapter.current?.update(
-                            {
-                              kind: 'current',
-                              revision: project.currentRevision,
-                            },
-                          );
-                          if (outcome?.status === 'failed')
-                            setMessage(outcome.failure.message);
-                        }
-                      })();
+                      if (project.state === 'ready')
+                        void loadPlaybackSource({
+                          kind: 'current',
+                          revision: project.currentRevision,
+                        });
                     }}
                     onReviewCandidate={() => {
-                      void (async () => {
-                        const ref = candidateState.candidatePlaybackSnapshot;
-                        if (ref === null) {
-                          unavailableCandidateAudition(setMessage);
-                          return;
-                        }
-                        const adapter = playbackAdapter.current;
-                        if (adapter === null) {
-                          setMessage(
-                            'Playback is not ready yet; try again in a moment.',
-                          );
-                          return;
-                        }
-                        const outcome = await adapter.update({
+                      const ref = candidateState.candidatePlaybackSnapshot;
+                      if (ref)
+                        void loadPlaybackSource({
                           kind: 'candidate',
                           candidateId: ref.candidateId,
                           revision: ref.revision,
                         });
-                        if (outcome.status === 'failed')
-                          setMessage(outcome.failure.message);
-                        else setMessage('Candidate loaded for playback.');
-                      })();
                     }}
                     onAccept={() => void resolveCandidate('accept')}
                     onReject={() => void resolveCandidate('reject')}

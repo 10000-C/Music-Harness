@@ -6,7 +6,7 @@ import { evalCaseSchema } from '../domain/index.js';
 import { DesktopDriver } from './desktop-driver.js';
 import { ScriptedProvider } from './scripted-provider.js';
 
-it('shows live Music MCP activity while generating a candidate without adding tool data to chat', async () => {
+it('shows MCP progress and lets the user audition, switch and discard the generated candidate', async () => {
   const fixture = evalCaseSchema.parse(
     JSON.parse(
       await readFile(
@@ -86,6 +86,69 @@ it('shows live Music MCP activity while generating a candidate without adding to
     );
     expect(calls).toContain('running');
     expect(calls.at(-1)).toBe('succeeded');
+
+    const last = (await driver.events())
+      .filter((e) => e.kind === 'candidate')
+      .at(-1);
+    const ref = last?.value.candidatePlaybackSnapshot;
+    if (!last || !ref) throw new Error('no snapshot');
+    const snapshot = await driver.snapshot(last.value.projectId, {
+      kind: 'candidate',
+      ...ref,
+    });
+    expect(
+      snapshot.midiDocument.tracks.find(
+        (track) => track.trackId === 'track.drums',
+      )?.notes,
+    ).toHaveLength(1);
+    const audible = () =>
+      driver.app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some((window) =>
+          window.webContents.isCurrentlyAudible(),
+        ),
+      );
+    await page.locator('.arrangement-map').waitFor();
+    const audition = page.getByRole('group', { name: 'Candidate audition' });
+    const candidate = audition.getByRole('button', {
+      name: 'Candidate',
+      exact: true,
+    });
+    const current = audition.getByRole('button', {
+      name: 'Current',
+      exact: true,
+    });
+    const drums = page
+      .locator('.arrangement-map__clip')
+      .filter({ hasText: 'Drums' });
+    await current.waitFor();
+    expect(await current.getAttribute('aria-pressed')).toBe('true');
+    expect(await drums.count()).toBe(0);
+    await candidate.click();
+    await expect
+      .poll(() => candidate.getAttribute('aria-pressed'), { timeout: 5000 })
+      .toBe('true');
+    await drums.waitFor();
+    if (directory)
+      await page.screenshot({ path: join(directory, 'candidate.png') });
+    const playhead = page.locator('.arrangement-map__playhead');
+    const start = await playhead.getAttribute('style');
+    expect(await audible()).toBe(false);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+    await expect.poll(audible, { timeout: 3500, interval: 45 }).toBe(true);
+    await expect.poll(() => playhead.getAttribute('style')).not.toBe(start);
+    await page.getByRole('button', { name: 'Stop playback' }).click();
+    await current.click();
+    await drums.waitFor({ state: 'detached' });
+    expect(await current.getAttribute('aria-pressed')).toBe('true');
+    await candidate.click();
+    await drums.waitFor();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await audition.waitFor({ state: 'detached' });
+    await drums.waitFor({ state: 'detached' });
+    await page
+      .getByRole('button', { name: 'Play', exact: true, disabled: false })
+      .waitFor();
   } finally {
     await provider.stop();
     await driver.close();
