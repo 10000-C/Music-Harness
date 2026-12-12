@@ -19,11 +19,11 @@ it('shows live Music MCP activity while generating a candidate without adding to
     ),
   );
   if (!fixture.script) throw new Error('Missing generation script');
-  const provider = new ScriptedProvider(
-    fixture.script.map((step) =>
-      step.kind === 'text' ? { ...step, delayMs: 2500 } : step,
-    ),
-  );
+  let releaseReply!: () => void;
+  const beforeText = new Promise<void>((resolve) => {
+    releaseReply = resolve;
+  });
+  const provider = new ScriptedProvider(fixture.script, beforeText);
   const home = await mkdtemp(join(tmpdir(), 'music-chat-ui-'));
   const driver = await DesktopDriver.launch(home);
   try {
@@ -73,6 +73,7 @@ it('shows live Music MCP activity while generating a candidate without adding to
         .first()
         .evaluate((el) => getComputedStyle(el).animationName),
     ).toBe('none');
+    releaseReply();
     await page.getByText('The one-bar drum groove is ready.').waitFor();
     expect(await activity.count()).toBe(0);
     expect(

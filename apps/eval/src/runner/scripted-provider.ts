@@ -232,6 +232,7 @@ export class ScriptedProvider {
 
   public constructor(
     private readonly script: NonNullable<EvalCase['script']>,
+    private readonly beforeText?: Promise<void>,
   ) {}
 
   public async start(): Promise<string> {
@@ -352,14 +353,12 @@ export class ScriptedProvider {
     }
     if (step.kind === 'text') {
       this.stepIndex += 1;
-      if (step.delayMs) {
-        const timer = setTimeout(() => {
-          if (!response.destroyed) writeText(step.text);
-        }, step.delayMs);
-        timer.unref();
-      } else {
-        writeText(step.text);
-      }
+      const reply = () => {
+        if (!response.destroyed) writeText(step.text);
+      };
+      if (step.delayMs) setTimeout(reply, step.delayMs).unref();
+      else if (this.beforeText) void this.beforeText.then(reply);
+      else reply();
       return;
     }
     const name = step.kind === 'pollOperation' ? 'getOperation' : step.name;
