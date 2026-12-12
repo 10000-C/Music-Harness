@@ -3857,6 +3857,10 @@ select {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .agent-progress__wave i {
+    animation: none;
+  }
+
   *,
   *::before,
   *::after {
