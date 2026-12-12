@@ -1,14 +1,11 @@
 import { execFile } from 'node:child_process';
-import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   TRACK_IDS,
-  type AgentEvent,
   type AgentExecutionId,
   type AgentSessionId,
   type CandidateId,
@@ -26,8 +23,9 @@ import { MusicCoreToolHost } from '../../../workstation/src/core/mcp/music-core-
 import { ProjectFoundation } from '../../../workstation/src/core/project/project-foundation.js';
 import { createTemporaryDirectory } from '../../../workstation/src/core/project/test-support.js';
 import { TaskBootstrapper } from '../mcp/task-bootstrapper.js';
-import { StrandsAgentRuntimeFactory } from '../runtime/strands-agent-factory.js';
+import { CodexAgentRuntimeFactory } from '../runtime/codex-agent-factory.js';
 import { AgentWorkflow } from './agent-workflow.js';
+import { runWorkflow, startFakeResponses } from './workflow-test-support.js';
 
 const execFileAsync = promisify(execFile);
 const candidateId = '70000000-0000-4000-8000-000000000001' as CandidateId;
@@ -41,20 +39,6 @@ const firstSessionId = '70000000-0000-4000-8000-000000000011' as AgentSessionId;
 const secondSessionId =
   '70000000-0000-4000-8000-000000000012' as AgentSessionId;
 
-interface ToolCallTurn {
-  readonly toolCall: {
-    readonly name: string;
-    readonly arguments: Readonly<Record<string, unknown>>;
-  };
-}
-
-interface TextTurn {
-  readonly text: string;
-}
-
-type ModelTurn = ToolCallTurn | TextTurn;
-
-const fakeServers: ReturnType<typeof createServer>[] = [];
 const mcpServers: MusicCoreMcpHttpServer[] = [];
 const tempDirectories: string[] = [];
 const foundations: ProjectFoundation[] = [];
@@ -67,176 +51,14 @@ const git = async (path: string, ...args: string[]): Promise<string> =>
     })
   ).stdout.trim();
 
-const startFakeOpenAi = async (turns: readonly ModelTurn[]) => {
-  const requests: unknown[] = [];
-  let index = 0;
-  const server = createServer((request, response) => {
-    let raw = '';
-    request.setEncoding('utf8');
-    request.on('data', (chunk: string) => {
-      raw += chunk;
-    });
-    request.on('end', () => {
-      void (async () => {
-        await delay(1);
-        requests.push(JSON.parse(raw) as unknown);
-        const turn = turns[index];
-        index += 1;
-        if (turn === undefined) {
-          response.writeHead(400, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              error: {
-                message: 'Unexpected model call',
-                type: 'invalid_request',
-              },
-            }),
-          );
-          return;
-        }
-        response.writeHead(200, {
-          'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
-        });
-        if ('toolCall' in turn) {
-          response.write(
-            `data: ${JSON.stringify({
-              id: `chatcmpl-${String(index)}`,
-              object: 'chat.completion.chunk',
-              created: index,
-              model: 'project-test-model',
-              choices: [
-                {
-                  index: 0,
-                  delta: {
-                    role: 'assistant',
-                    tool_calls: [
-                      {
-                        index: 0,
-                        id: `call-${String(index)}`,
-                        type: 'function',
-                        function: {
-                          name: turn.toolCall.name,
-                          arguments: JSON.stringify(turn.toolCall.arguments),
-                        },
-                      },
-                    ],
-                  },
-                  finish_reason: null,
-                },
-              ],
-            })}\n\n`,
-          );
-          response.write(
-            `data: ${JSON.stringify({
-              id: `chatcmpl-${String(index)}`,
-              object: 'chat.completion.chunk',
-              created: index,
-              model: 'project-test-model',
-              choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
-              usage: {
-                prompt_tokens: 1,
-                completion_tokens: 1,
-                total_tokens: 2,
-              },
-            })}\n\n`,
-          );
-        } else {
-          response.write(
-            `data: ${JSON.stringify({
-              id: `chatcmpl-${String(index)}`,
-              object: 'chat.completion.chunk',
-              created: index,
-              model: 'project-test-model',
-              choices: [
-                {
-                  index: 0,
-                  delta: { role: 'assistant', content: turn.text },
-                  finish_reason: null,
-                },
-              ],
-            })}\n\n`,
-          );
-          response.write(
-            `data: ${JSON.stringify({
-              id: `chatcmpl-${String(index)}`,
-              object: 'chat.completion.chunk',
-              created: index,
-              model: 'project-test-model',
-              choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-              usage: {
-                prompt_tokens: 1,
-                completion_tokens: 1,
-                total_tokens: 2,
-              },
-            })}\n\n`,
-          );
-        }
-        response.end('data: [DONE]\n\n');
-      })().catch((error: unknown) => {
-        response.writeHead(500).end(String(error));
-      });
-    });
-  });
-  fakeServers.push(server);
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', reject);
-      resolve();
-    });
-  });
-  const address = server.address();
-  if (address === null || typeof address === 'string') {
-    throw new Error('Fake OpenAI server failed to bind');
-  }
-  return {
-    endpoint: `http://127.0.0.1:${String(address.port)}/v1`,
-    requests,
-  };
-};
-
 const makeStorageRoot = async (): Promise<string> => {
   const directory = await mkdtemp(join(tmpdir(), 'project-workflow-session-'));
   tempDirectories.push(directory);
   return directory;
 };
 
-const runWorkflow = async (
-  workflow: AgentWorkflow,
-  input: Parameters<AgentWorkflow['startExecution']>[0],
-): Promise<readonly AgentEvent[]> => {
-  const events: AgentEvent[] = [];
-  let resolveTerminal: (() => void) | undefined;
-  const terminal = new Promise<void>((resolve) => {
-    resolveTerminal = resolve;
-  });
-  workflow.startExecution(input, (event) => {
-    events.push(event);
-    if (event.type !== 'agent.textDelta') {
-      resolveTerminal?.();
-    }
-  });
-  await terminal;
-  return events;
-};
-
 afterEach(async () => {
   await Promise.all(mcpServers.splice(0).map((server) => server.stop()));
-  await Promise.all(
-    fakeServers.splice(0).map(
-      (server) =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => {
-            if (error !== undefined) {
-              reject(error);
-              return;
-            }
-            resolve();
-          });
-        }),
-    ),
-  );
   await Promise.all(
     foundations.splice(0).map((foundation) => foundation.closeProject()),
   );
@@ -292,7 +114,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
     });
     mcpServers.push(mcpServer);
     const descriptor = await mcpServer.start();
-    const fake = await startFakeOpenAi([
+    const fake = await startFakeResponses([
       {
         toolCall: {
           name: 'submitGenerationPlan',
@@ -362,10 +184,10 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
     };
     const descriptors = { read: () => Promise.resolve(descriptor) };
     const workflow = new AgentWorkflow({
-      runtimeFactory: new StrandsAgentRuntimeFactory({
+      runtimeFactory: new CodexAgentRuntimeFactory({
         settings,
         descriptors,
-        storageRoot: await makeStorageRoot(),
+        storageRoot: join(await makeStorageRoot(), 'sessions'),
       }),
       taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
@@ -408,7 +230,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
       scope: { type: 'wholeProject', trackIds: ['track.drums'] },
     });
     expect(secondTask.taskId).toBe(secondTaskId);
-    const secondFake = await startFakeOpenAi([
+    const secondFake = await startFakeResponses([
       {
         toolCall: {
           name: 'replaceScopedMusic',
@@ -449,10 +271,10 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
       getMaxRepairAttempts: () => Promise.resolve(2),
     };
     const secondWorkflow = new AgentWorkflow({
-      runtimeFactory: new StrandsAgentRuntimeFactory({
+      runtimeFactory: new CodexAgentRuntimeFactory({
         settings: secondSettings,
         descriptors,
-        storageRoot: await makeStorageRoot(),
+        storageRoot: join(await makeStorageRoot(), 'sessions'),
       }),
       taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
@@ -490,7 +312,7 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
       scope: { type: 'wholeProject', trackIds: ['track.drums'] },
     });
     expect(thirdTask.taskId).toBe(thirdTaskId);
-    const thirdFake = await startFakeOpenAi([
+    const thirdFake = await startFakeResponses([
       {
         toolCall: {
           name: 'replaceScopedMusic',
@@ -518,10 +340,10 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
       getMaxRepairAttempts: () => Promise.resolve(2),
     };
     const thirdWorkflow = new AgentWorkflow({
-      runtimeFactory: new StrandsAgentRuntimeFactory({
+      runtimeFactory: new CodexAgentRuntimeFactory({
         settings: thirdSettings,
         descriptors,
-        storageRoot: await makeStorageRoot(),
+        storageRoot: join(await makeStorageRoot(), 'sessions'),
       }),
       taskBootstrap: new TaskBootstrapper(descriptors),
       rollback: transaction,
@@ -539,6 +361,12 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
       join(worktreePath, 'composition.abc'),
       'utf8',
     );
+    expect(thirdFake.requests[1]?.input).toContainEqual(
+      expect.objectContaining({
+        type: 'function_call_output',
+        call_id: 'call_1',
+      }),
+    );
     expect(thirdEvents.at(-1)).toMatchObject({
       type: 'agent.executionFailed',
       code: 'AGENT_EXECUTION_FAILED',
@@ -553,5 +381,5 @@ describe('AgentWorkflow full project acceptance', { concurrent: false }, () => {
         code: 'TASK_NOT_ACTIVE',
       },
     );
-  }, 30000);
+  }, 120_000);
 });

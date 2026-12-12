@@ -55,6 +55,11 @@ afterEach(async () => {
 });
 
 describe('AgentSettingsStore', () => {
+  it('allows repair when only the private CLI login is configured', async () => {
+    const { store } = await makeStore();
+    expect(await store.getMaxRepairAttempts()).toBe(2);
+  });
+
   it('reports missing settings without inventing a model configuration', async () => {
     const { store } = await makeStore();
 

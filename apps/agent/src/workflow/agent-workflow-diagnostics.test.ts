@@ -28,7 +28,7 @@ const makeWorkflow = (
     stream: () =>
       (async function* () {
         await Promise.resolve();
-        yield undefined;
+        yield { type: 'reply' as const, text: 'done' };
         return { stopReason: 'endTurn' };
       })(),
     dispose: () => Promise.resolve(),

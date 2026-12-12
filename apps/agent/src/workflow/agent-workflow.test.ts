@@ -14,6 +14,7 @@ import {
   AgentWorkflow,
   type AgentRuntimeFactoryPort,
   type AgentRuntimePort,
+  type RuntimeEvent,
   type TaskRollbackPort,
 } from './agent-workflow.js';
 
@@ -78,25 +79,15 @@ const cancelledGenerationOperation = {
   createdAt: '2026-09-09T00:00:00.000Z',
 };
 
-const textDelta = (text: string): unknown => ({
-  type: 'modelStreamUpdateEvent',
-  event: {
-    type: 'modelContentBlockDeltaEvent',
-    delta: { type: 'textDelta', text },
-  },
-});
-
-const toolResult = (name: string, value: unknown): unknown => ({
-  type: 'afterToolCallEvent',
-  toolUse: { name, toolUseId: `${name}-1`, input: {} },
-  result: {
-    status: 'success',
-    content: [{ text: JSON.stringify(value) }],
-  },
+const textDelta = (text: string): RuntimeEvent => ({ type: 'reply', text });
+const toolResult = (name: string, value: unknown): RuntimeEvent => ({
+  type: 'tool',
+  name,
+  value,
 });
 
 interface RuntimeScript {
-  readonly events?: readonly unknown[];
+  readonly events?: readonly RuntimeEvent[];
   readonly error?: Error;
   readonly waitForAbort?: boolean;
 }
@@ -222,7 +213,7 @@ describe('AgentWorkflow', () => {
       {
         events: [
           textDelta('First '),
-          { type: 'toolResultEvent', result: { private: 'raw tool result' } },
+          toolResult('getScopedComposition', { private: 'raw tool result' }),
           textDelta('answer.'),
         ],
       },

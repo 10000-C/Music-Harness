@@ -63,8 +63,8 @@ const emit = (event: AgentProcessEvent): void => {
 const service = createAgentService({
   paths: {
     settingsPath: join(agentMusicHome, 'settings.json'),
-    sessionIndexPath: join(agentMusicHome, 'agent', 'session-index.json'),
-    sessionStorageRoot: join(agentMusicHome, 'agent', 'sessions'),
+    sessionIndexPath: join(agentMusicHome, 'agent', 'codex-session-index.json'),
+    sessionStorageRoot: join(agentMusicHome, 'agent', 'codex-sessions'),
     runtimeDirectory,
   },
   rollback: new HttpTaskRollback({

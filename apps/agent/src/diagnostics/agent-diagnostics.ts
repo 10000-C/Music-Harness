@@ -21,6 +21,16 @@ export interface DiagnosticExecution {
 
 export type AgentDiagnosticEvent =
   | {
+      readonly type: 'codex.turn.started';
+      readonly context: DiagnosticExecution;
+      readonly threadId: string;
+    }
+  | {
+      readonly type: 'codex.turn.ended';
+      readonly context: DiagnosticExecution;
+      readonly usage?: ReportedUsage;
+    }
+  | {
       readonly type: 'execution.started';
       readonly executionId: AgentExecutionId;
       readonly projectId: string;
@@ -94,7 +104,10 @@ export class InMemoryDiagnostics implements AgentDiagnostics {
 
   public record(event: AgentDiagnosticEvent): void {
     this.events.push(event);
-    if (event.type !== 'model.call.ended') {
+    if (
+      event.type !== 'model.call.ended' &&
+      event.type !== 'codex.turn.ended'
+    ) {
       return;
     }
     if (event.usage === undefined) {

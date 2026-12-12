@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import {
   AgentSettingsError,
   parseAgentSettings,
-  type AgentModelConfig,
+  type ActiveModel,
   type AgentSettings,
 } from './agent-settings.js';
 
@@ -88,8 +88,17 @@ export class AgentSettingsStore {
     }
   }
 
-  public async getActiveModelConfig(): Promise<AgentModelConfig> {
+  public async getActiveModelConfig(): Promise<ActiveModel> {
     const settings = await this.read();
+    if (settings.provider === 'codex') return undefined;
+    if (settings.provider === 'local') {
+      if (!settings.local)
+        throw new AgentSettingsError(
+          'SETTINGS_INVALID',
+          'Missing local model settings',
+        );
+      return settings.local;
+    }
     const active = settings.modelConfigs.find(
       (config) => config.id === settings.activeModelConfigId,
     );
@@ -103,6 +112,15 @@ export class AgentSettingsStore {
   }
 
   public async getMaxRepairAttempts(): Promise<number> {
-    return (await this.read()).agent.maxRepairAttempts;
+    try {
+      return (await this.read()).agent.maxRepairAttempts;
+    } catch (error) {
+      if (
+        error instanceof AgentSettingsError &&
+        error.code === 'SETTINGS_NOT_FOUND'
+      )
+        return 2;
+      throw error;
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type { AgentExecutionId, AgentSessionId } from '@agent-music/contracts';
@@ -6,10 +7,12 @@ import type { AgentLogger } from './logging/index.js';
 import type { AgentDiagnostics } from './diagnostics/index.js';
 import { RuntimeDescriptorDiscovery } from './mcp/runtime-descriptor.js';
 import { TaskBootstrapper } from './mcp/task-bootstrapper.js';
-import { StrandsAgentRuntimeFactory } from './runtime/index.js';
-import { readStrandsConversation, SessionRegistry } from './session/index.js';
+import type { CodexRunner } from './runtime/codex-cli.js';
+export type { CodexRunner, CodexTurn } from './runtime/codex-cli.js';
+import { CodexAgentRuntimeFactory } from './runtime/index.js';
+import { CodexSessions, SessionRegistry } from './session/index.js';
 import { AgentService } from './service/index.js';
-import { AgentSettingsStore, type AgentModelConfig } from './settings/index.js';
+import { AgentSettingsStore, type ActiveModel } from './settings/index.js';
 import { AgentWorkflow, type TaskRollbackPort } from './workflow/index.js';
 
 export {
@@ -49,11 +52,6 @@ export type {
   AgentServiceSessionPort,
   AgentServiceWorkflowPort,
 } from './service/index.js';
-export type {
-  ActiveModelSettingsPort,
-  StrandsAgentRuntime,
-  StrandsAgentRuntimeOptions,
-} from './runtime/index.js';
 export { codexBinary, codexEnvironment } from './runtime/codex-cli.js';
 export { AgentSettingsStore, AgentSettingsError } from './settings/index.js';
 export type { TaskRollbackPort } from './workflow/index.js';
@@ -76,7 +74,7 @@ export interface AgentServicePaths {
  * writing into a user's settings file.
  */
 export interface AgentExecutionSettingsPort {
-  getActiveModelConfig(): Promise<AgentModelConfig>;
+  getActiveModelConfig(): Promise<ActiveModel>;
   getMaxRepairAttempts(): Promise<number>;
 }
 
@@ -89,6 +87,7 @@ export interface CreateAgentServiceOptions {
   readonly paths: AgentServicePaths;
   readonly rollback: TaskRollbackPort;
   readonly executionSettings?: AgentExecutionSettingsPort;
+  readonly runCodex?: CodexRunner;
   readonly diagnostics?: AgentDiagnosticsOptions;
   readonly createSessionId?: () => AgentSessionId;
   readonly createExecutionId?: () => AgentExecutionId;
@@ -116,10 +115,13 @@ export const createAgentService = (
   const descriptors = new RuntimeDescriptorDiscovery(
     options.paths.runtimeDirectory,
   );
-  const runtimeFactory = new StrandsAgentRuntimeFactory({
+  const conversations = new CodexSessions(options.paths.sessionStorageRoot);
+  const runtimeFactory = new CodexAgentRuntimeFactory({
     settings,
     descriptors,
     storageRoot: options.paths.sessionStorageRoot,
+    ...(options.runCodex ? { run: options.runCodex } : {}),
+    codexHome: join(dirname(options.paths.settingsPath), 'codex'),
     ...(options.diagnostics === undefined
       ? {}
       : { diagnostics: options.diagnostics.diagnostics }),
@@ -149,6 +151,6 @@ export const createAgentService = (
     sessions,
     workflow,
     readConversation: (sessionId) =>
-      readStrandsConversation(sessionId, options.paths.sessionStorageRoot),
+      conversations.read(sessionId).then(({ messages }) => messages),
   });
 };

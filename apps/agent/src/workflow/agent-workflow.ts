@@ -22,11 +22,15 @@ export interface AgentRuntimeResult {
   readonly stopReason: string;
 }
 
+export type RuntimeEvent =
+  | { readonly type: 'reply'; readonly text: string }
+  | { readonly type: 'tool'; readonly name: string; readonly value: unknown };
+
 export interface AgentRuntimePort {
   stream(
     text: string | undefined,
     signal: AbortSignal,
-  ): AsyncGenerator<unknown, AgentRuntimeResult, undefined>;
+  ): AsyncGenerator<RuntimeEvent, AgentRuntimeResult, undefined>;
   dispose(): Promise<void>;
 }
 
@@ -151,89 +155,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isCancelRequested = (execution: ActiveExecution): boolean =>
   execution.cancelRequested;
-
-const textFromModelEvent = (event: unknown): string | undefined => {
-  if (!isRecord(event) || event.type !== 'modelStreamUpdateEvent') {
-    return undefined;
-  }
-  const modelEvent = event.event;
-  if (
-    !isRecord(modelEvent) ||
-    modelEvent.type !== 'modelContentBlockDeltaEvent' ||
-    !isRecord(modelEvent.delta) ||
-    modelEvent.delta.type !== 'textDelta' ||
-    typeof modelEvent.delta.text !== 'string'
-  ) {
-    return undefined;
-  }
-  return modelEvent.delta.text;
-};
-
-interface CompletedToolCall {
-  readonly name: string;
-  readonly value: unknown;
-}
-
-const completedToolCall = (event: unknown): CompletedToolCall | undefined => {
-  if (
-    !isRecord(event) ||
-    event.type !== 'afterToolCallEvent' ||
-    !isRecord(event.toolUse) ||
-    typeof event.toolUse.name !== 'string' ||
-    !isRecord(event.result) ||
-    event.result.status !== 'success' ||
-    !Array.isArray(event.result.content)
-  ) {
-    return undefined;
-  }
-
-  const textContent = event.result.content.find(
-    (item): item is Record<string, unknown> & { readonly text: string } =>
-      isRecord(item) && typeof item.text === 'string',
-  );
-  if (textContent === undefined) {
-    return undefined;
-  }
-
-  try {
-    return {
-      name: event.toolUse.name,
-      value: JSON.parse(textContent.text) as unknown,
-    };
-  } catch {
-    return undefined;
-  }
-};
-
-interface FailedToolCall {
-  readonly name: string;
-  readonly status: string;
-  readonly content: unknown;
-}
-
-/**
- * Extracts a tool invocation that finished without success. These are the most
- * common real cause of a stalled Agent run (a failing MCP tool), and previously
- * left no trace anywhere.
- */
-const failedToolCall = (event: unknown): FailedToolCall | undefined => {
-  if (
-    !isRecord(event) ||
-    event.type !== 'afterToolCallEvent' ||
-    !isRecord(event.toolUse) ||
-    typeof event.toolUse.name !== 'string' ||
-    !isRecord(event.result) ||
-    typeof event.result.status !== 'string' ||
-    event.result.status === 'success'
-  ) {
-    return undefined;
-  }
-  return {
-    name: event.toolUse.name,
-    status: event.result.status,
-    content: event.result.content,
-  };
-};
 
 const operationViewFromToolResult = (
   value: unknown,
@@ -685,38 +606,23 @@ export class AgentWorkflow {
             : { kind: 'completed' };
         }
 
-        const failed = failedToolCall(next.value);
-        if (failed !== undefined) {
-          toolCalls.push(failed.name);
-          this.dependencies.logger?.error('agent tool call failed', {
-            projectId: execution.projectId,
-            executionId: execution.executionId,
-            tool: failed.name,
-            status: failed.status,
-            result: failed.content,
-          });
-        }
-
-        const text = textFromModelEvent(next.value);
-        if (text !== undefined) {
+        if (next.value.type === 'reply') {
           execution.emit({
             type: 'agent.textDelta',
             projectId: execution.projectId,
             sessionId: execution.sessionId,
             executionId: execution.executionId,
-            text,
+            text: next.value.text,
           });
+          continue;
         }
-
-        const toolCall = completedToolCall(next.value);
-        if (toolCall !== undefined) {
-          toolCalls.push(toolCall.name);
-        }
+        const toolCall = next.value;
+        toolCalls.push(toolCall.name);
         if (
-          toolCall?.name === 'submitGenerationPlan' ||
-          toolCall?.name === 'requestScopeExtension' ||
-          toolCall?.name === 'getOperation' ||
-          toolCall?.name === 'cancelOperation'
+          toolCall.name === 'submitGenerationPlan' ||
+          toolCall.name === 'requestScopeExtension' ||
+          toolCall.name === 'getOperation' ||
+          toolCall.name === 'cancelOperation'
         ) {
           const operation = operationViewFromToolResult(toolCall.value);
           if (operation !== undefined) {
@@ -730,7 +636,7 @@ export class AgentWorkflow {
           }
           continue;
         }
-        if (toolCall?.name !== 'finishTask') {
+        if (toolCall.name !== 'finishTask') {
           continue;
         }
 
