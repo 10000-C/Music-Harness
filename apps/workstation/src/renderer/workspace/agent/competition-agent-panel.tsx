@@ -31,7 +31,7 @@ export const CompetitionAgentPanel = ({
           <img src={logoImg} alt="" className="agent-chat__logo" />
         </span>
         <span className="agent-chat__title">
-          <h2>Music Harness</h2>
+          <h2>MUSE Agent</h2>
           <small>Creative collaborator</small>
         </span>
       </header>

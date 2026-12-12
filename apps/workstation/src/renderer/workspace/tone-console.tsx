@@ -20,7 +20,7 @@ export const ToneConsole = ({
   onToggleMute,
   onToggleSolo,
 }: ToneConsoleProps) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const lastTrackIdRef = useRef(trackId);
 
   // Automatically reopen when user focuses a different track
@@ -33,11 +33,10 @@ export const ToneConsole = ({
 
   const track = trackPresentation[trackId];
   const instrument = trackInstruments[trackId];
-  const details = [
-    ['Instrument', instrument.label],
+  const techSpecs = [
     ['SoundFont', 'FluidR3 GM'],
-    ['MIDI channel', String(instrument.channel + 1)],
-    ['Program (0–127)', String(instrument.program)],
+    ['Channel', `Ch ${String(instrument.channel + 1)}`],
+    ['Program', `#${String(instrument.program)}`],
   ] as const;
 
   if (collapsed) {
@@ -57,9 +56,13 @@ export const ToneConsole = ({
             <SlidersHorizontalIcon size={13} weight="bold" />
           </span>
           <span className="tone-console-dock__title">
-            Sound character · <strong>{track.label}</strong>
+            <strong>{track.label}</strong>
+            <span className="tone-console-dock__sep" aria-hidden="true">
+              ·
+            </span>
+            <span>{instrument.label}</span>
           </span>
-          <span className="tone-console-dock__badge">Show</span>
+          <span className="tone-console-dock__badge">Inspect</span>
         </button>
       </aside>
     );
@@ -75,8 +78,10 @@ export const ToneConsole = ({
         <span className="tone-console__heading">
           <span className="tone-console__swatch" aria-hidden="true" />
           <div>
-            <h2 id="tone-console-title">Sound character · {track.label}</h2>
-            <p>General MIDI · default track preset</p>
+            <h2 id="tone-console-title">
+              {track.label} · {instrument.label}
+            </h2>
+            <p>Track sound profile</p>
           </div>
         </span>
         <div
@@ -110,19 +115,25 @@ export const ToneConsole = ({
               setCollapsed(true);
             }}
             aria-label="Close sound character inspector"
-            title="Close inspector"
+            title="Collapse inspector"
           >
             <XIcon weight="bold" />
           </button>
         </div>
       </header>
       <div className="tone-console__profile">
-        {details.map(([label, value]) => (
-          <article key={label}>
-            <span>{label}</span>
-            <strong title={value}>{value}</strong>
-          </article>
-        ))}
+        <article className="tone-console__primary-spec">
+          <span>Instrument</span>
+          <strong title={instrument.label}>{instrument.label}</strong>
+        </article>
+        <div className="tone-console__tech-specs">
+          {techSpecs.map(([label, value]) => (
+            <article key={label}>
+              <span>{label}</span>
+              <strong title={value}>{value}</strong>
+            </article>
+          ))}
+        </div>
       </div>
     </section>
   );

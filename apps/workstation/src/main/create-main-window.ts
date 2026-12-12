@@ -83,8 +83,8 @@ export const createMainWindow = (
     backgroundColor: '#090a0d',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0f1117',
-      symbolColor: '#98a0b3',
+      color: '#090a0d',
+      symbolColor: '#8c94a8',
       height: 38,
     },
     webPreferences: secureWebPreferences(),

@@ -74,7 +74,7 @@
   /* Layout Dimensions */
   --sidebar-width: 224px;
   --agent-width: 356px;
-  --header-height: 64px;
+  --header-height: 60px;
   --wco-height: 38px;
   --arrangement-header-width: 192px;
   --arrangement-right-pad: 16px;
@@ -377,11 +377,44 @@ kbd {
   position: relative;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--agent-width);
+  grid-template-rows: var(--wco-height) minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 700px;
   overflow: hidden;
   background: var(--bg-canvas);
+}
+
+/* Unified Frameless Window Titlebar (aligns all 3 columns beneath WCO cleanly) */
+.window-titlebar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: relative;
+  z-index: 40;
+  display: flex;
+  height: var(--wco-height);
+  align-items: center;
+  padding: 0 152px 0 16px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-subtle);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.window-titlebar__label {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-sidebar,
+.workspace-main,
+.agent-panel {
+  grid-row: 2;
 }
 
 /* Subtle atmospheric shift when Candidate Review Mode is active */
@@ -428,53 +461,15 @@ kbd {
   display: none;
 }
 
-/* Reserve clear space for Windows Controls Overlay (WCO) when Export spans right edge */
-.workstation-shell:has(.export-current) .project-header {
-  padding-right: 152px;
-}
-
-.workstation-shell:has(.export-current) .project-header__actions button {
-  display: none;
-}
-
-/* Window drag regions (Electron titleBarStyle: 'hidden') */
-.brand-lockup,
-.project-header,
-.agent-chat__header {
-  -webkit-app-region: drag;
-}
-
 .project-sidebar,
-.agent-panel {
-  -webkit-app-region: no-drag;
-}
-
-.project-header button,
-.project-header a,
-.master-transport-island,
-.project-header__actions,
-.agent-chat__header button,
-.agent-chat__header select,
-.workspace-content,
-.export-current,
+.agent-panel,
+.workspace-main,
 button,
 a,
 input,
 textarea,
 select {
   -webkit-app-region: no-drag;
-}
-
-/* Dedicated top drag strip in frameless empty state */
-.workspace-main:has(.project-empty-state)::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--wco-height);
-  -webkit-app-region: drag;
-  z-index: 50;
 }
 
 /* ==========================================================================
@@ -1021,6 +1016,14 @@ select {
   font-weight: 500;
 }
 
+.master-transport-island__key {
+  padding-left: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  border-left: 1px solid var(--border-default);
+}
+
 /* Header Right: Authoritative Safety Pill + Export Action */
 .project-header__actions {
   display: flex;
@@ -1072,29 +1075,133 @@ select {
   border-color: var(--warning-border);
 }
 
-.project-header__actions > button {
+/* Project Overflow Menu (Save As / Recover Current / Close Project) */
+.project-menu {
+  position: relative;
+}
+
+.project-menu__trigger {
+  display: inline-flex;
+  width: 30px;
   height: 30px;
-  padding: 0 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
   background: rgba(255, 255, 255, 0.035);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   transition:
     color 140ms ease,
     background-color 140ms ease,
     border-color 140ms ease;
 }
 
-.project-header__actions > button:hover:not(:disabled) {
+.project-menu__trigger:hover:not(:disabled),
+.project-menu__trigger[aria-expanded='true'] {
   color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.09);
+  border-color: var(--border-default);
+}
+
+.project-menu__dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 120;
+  display: flex;
+  min-width: 178px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  background: var(--bg-elevated-strong);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--specular-top-strong), var(--shadow-md);
+}
+
+.project-menu__dropdown button {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  padding: 0 10px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.project-menu__dropdown button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.08);
-  border-color: var(--border-strong);
+}
+
+.project-menu__divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-subtle);
+}
+
+.project-menu__dropdown .project-menu__danger {
+  color: var(--danger);
+}
+
+.project-menu__dropdown .project-menu__danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+/* Floating Non-blocking Workspace Status Toast */
+.workspace-toast {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  display: inline-flex;
+  max-width: min(440px, calc(100% - 44px));
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  color: var(--text-primary);
+  font-size: 12px;
+  background: var(--bg-elevated-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--specular-top), var(--shadow-md);
+}
+
+.workspace-toast button {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+}
+
+.workspace-toast button:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 /* ==========================================================================
-   WORKSPACE CONTENT STAGE & PROJECT ACTION BAR
+   WORKSPACE CONTENT STAGE
    ========================================================================== */
 
 .workspace-content {
@@ -1106,59 +1213,6 @@ select {
   gap: 14px;
   padding: 16px 22px 20px;
   overflow: hidden;
-}
-
-/* Inline Studio Status & Utility Bar (never overlaps CandidateStage or Timeline) */
-.utility-view--bar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 6px 12px 6px 14px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-}
-
-.utility-view__meta {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-}
-
-.utility-view--bar h2 {
-  display: none;
-}
-
-.utility-view--bar p {
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.utility-view--bar .project-header__actions {
-  gap: 4px;
-}
-
-.utility-view--bar .project-header__actions button {
-  height: 26px;
-  padding: 0 10px;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-xs);
-}
-
-.utility-view--bar .project-header__actions button:hover:not(:disabled) {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.06);
-  border-color: var(--border-subtle);
 }
 
 .utility-view--empty {
@@ -2059,16 +2113,46 @@ select {
 
 .tone-console__profile {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(0, 2fr);
+  gap: 10px;
   padding: 10px 14px 12px;
 }
 
-.tone-console__profile article {
+.tone-console__primary-spec {
   display: flex;
   min-width: 0;
   flex-direction: column;
+  justify-content: center;
   gap: 3px;
+  padding: 9px 13px;
+  background: color-mix(
+    in srgb,
+    var(--track-color, var(--accent)) 10%,
+    var(--bg-well)
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--track-color, var(--accent)) 28%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.tone-console__primary-spec strong {
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tone-console__tech-specs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tone-console__tech-specs article {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   padding: 8px 11px;
   background: var(--bg-well);
   border: 1px solid var(--border-subtle);
@@ -2086,14 +2170,25 @@ select {
   white-space: nowrap;
 }
 
-.tone-console__profile strong {
+.tone-console__tech-specs strong {
   overflow: hidden;
-  color: var(--text-primary);
-  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tone-console-dock__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tone-console-dock__sep {
+  color: var(--text-faint);
 }
 
 /* Docked Compact Pill */
@@ -2168,12 +2263,13 @@ select {
   border-left: 1px solid var(--border-subtle);
 }
 
-/* Top padding clears the 38px Windows Controls Overlay cleanly */
+/* Aligned to exact --header-height (60px) across all 3 columns */
 .agent-chat__header {
   display: flex;
+  height: var(--header-height);
   align-items: center;
   gap: 10px;
-  padding: calc(var(--wco-height) + 10px) 16px 14px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
