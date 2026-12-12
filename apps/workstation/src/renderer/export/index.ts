@@ -1,5 +1,5 @@
 export {
-  createAbcjsWavRenderer,
+  createStudioWavRenderer,
   createCurrentExportAdapter,
 } from './current-export-adapter.js';
 export type {

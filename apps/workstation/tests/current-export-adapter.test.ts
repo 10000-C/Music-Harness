@@ -23,12 +23,7 @@ const prepared: ExportPreparationResult = {
 };
 
 const createWavRenderer = (): CurrentWavRenderer => ({
-  render: vi.fn(async () => ({
-    sampleRate: 8,
-    length: 2,
-    numberOfChannels: 1,
-    getChannelData: () => new Float32Array([0, 0.5]),
-  })),
+  render: vi.fn(async () => new Uint8Array([0x52, 0x49, 0x46, 0x46])),
 });
 
 const createAdapter = (
@@ -83,7 +78,7 @@ describe('Current export adapter', () => {
     expect(writes[0]?.bytes).toEqual(new Uint8Array([0x4d, 0x54, 0x68, 0x64]));
   });
 
-  it('renders WAV from the same prepared Canonical ABC and keeps the source isolated', async () => {
+  it('renders WAV from the exact prepared MIDI including program changes', async () => {
     const wavRenderer = createWavRenderer();
     const { adapter, writes } = createAdapter({ wavRenderer });
     await expect(
@@ -94,7 +89,7 @@ describe('Current export adapter', () => {
       currentRevision: 'current-42',
     });
     expect(wavRenderer.render).toHaveBeenCalledWith(
-      prepared.result.canonicalAbc,
+      prepared.result.midiFileBytes,
       undefined,
     );
     expect(writes[0]?.bytes.slice(0, 4)).toEqual(

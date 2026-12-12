@@ -49,7 +49,7 @@ import type {
   RuntimeSource,
 } from './opendaw-runtime/types.js';
 import {
-  createAbcjsWavRenderer,
+  createStudioWavRenderer,
   createCurrentExportAdapter,
   type CurrentExportAdapter,
 } from './export/index.js';
@@ -1135,7 +1135,7 @@ const LiveProjectWorkspace = () => {
       projectId: project.projectId,
       preparation: bridge,
       files: bridge,
-      wavRenderer: createAbcjsWavRenderer(),
+      wavRenderer: createStudioWavRenderer(),
     });
     exportAdapter.current = adapter;
     return () => {

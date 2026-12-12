@@ -14,7 +14,7 @@ const writeAscii = (view: DataView, offset: number, value: string): void => {
   }
 };
 
-/** Encode an abcjs AudioBuffer into a canonical PCM16 RIFF/WAV payload. */
+/** Encode a rendered audio buffer into a canonical PCM16 RIFF/WAV payload. */
 export const encodeAudioBufferToWav = (
   audioBuffer: AudioBufferLike,
 ): Uint8Array => {

@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import { createInitialComposition } from '../src/core/project/initial-composition.js';
+import { renderStudioWav } from '../src/renderer/export/render-studio-wav.js';
 import { TRACK_IDS } from '@agent-music/contracts';
 import {
   BasicMIDI,
@@ -81,4 +83,31 @@ ${TRACK_IDS.map((id) => `V:${id}`).join('\n')}
   } finally {
     synth.destroySynthProcessor();
   }
+});
+
+it('keeps silent bars and leading rests in the stereo WAV and lets notes ring out', async () => {
+  const bank = await readFile(
+    new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+  );
+  const render = async (abc: string) => {
+    const { midiDocument } = compileComposition(
+      canonicalizeExternalAbc(abc),
+    ).playback;
+    const bytes = await renderStudioWav(
+      midiDocument.fileBytes,
+      Uint8Array.from(bank).buffer,
+    );
+    return new Int16Array(bytes.buffer, 44);
+  };
+  const blank = createInitialComposition();
+  const silence = await render(blank);
+  const bar = 44100 * 2 * 2;
+  expect(silence.length).toBe(bar);
+  expect(silence.every((sample) => sample === 0)).toBe(true);
+  const keys = await render(
+    blank.replace('[V:track.keys] z4', '[V:track.keys] z2 C2'),
+  );
+  expect(keys.subarray(0, bar / 2).every((sample) => sample === 0)).toBe(true);
+  expect(keys.subarray(bar / 2, bar).some((sample) => sample !== 0)).toBe(true);
+  expect(keys.subarray(bar).some((sample) => sample !== 0)).toBe(true);
 });
