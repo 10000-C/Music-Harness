@@ -313,7 +313,7 @@ P0：
 
 P0：
 
-- 固定六轨使用首发映射；
+- 固定六轨使用内置 FluidR3 GM 音色：标准鼓组、指弹贝斯、清音电吉他、三角钢琴、弦乐合奏和长笛；
 - 不向 Agent 开放乐器预设、效果器链、音色宏、Volume 或 Pan 写工具；
 - Solo / Mute 是临时试听状态，不进入 Current、Candidate 或导出。
 
@@ -780,7 +780,7 @@ P0 只允许从 Current 导出：
 
 Candidate 不允许正式导出。Canonical ABC 继续作为工程唯一事实来源和 WAV 合成的内部输入，但不作为 P0 用户导出格式。
 
-A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A2 的 `StandardMidiDocument.fileBytes`。桌面导出层使用同一 A5 快照中的 Canonical ABC，通过 abcjs Synth 生成 WAV。
+A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A2 的 `StandardMidiDocument.fileBytes`。桌面导出层将同一 A5 快照中的 MIDI 交给 SpessaSynth，使用与试听相同的内置音色生成 WAV。
 
 标准 MIDI 至少保留：
 
@@ -872,7 +872,7 @@ A5 必须重新读取 clean Current 并执行最终编译/校验；MIDI 使用 A
 10. 最后 Current 的可靠恢复；
 11. Chat Completions 的工具调用、流式、取消和超时；
 12. MIDI 导出核心数据；
-13. 桌面端 abcjs Synth 可从 A5 提供的已验证 Canonical ABC 生成整曲 WAV，并验证资源加载、时长/尾音和文件输出。
+13. 桌面端 SpessaSynth 可从 A5 提供的已验证 MIDI 生成整曲 WAV，并验证资源加载、时长/尾音和文件输出。
 
 Gate 失败时必须以可复现证据调整技术方案；MIDI/WAV 导出是 P0 发布能力，不以回退到 openDAW 离线渲染规避失败。
 
@@ -916,7 +916,7 @@ P0 发布必须满足：
 32. API Key 不进入项目、Git、Agent Session Storage 或日志；
 33. MIDI 和 WAV 只能从 clean Current 导出；
 34. Candidate 不能导出；
-35. WAV 必须由桌面端 abcjs 从 A5 同一 Current 快照中的已验证 Canonical ABC 合成；
+35. WAV 必须由桌面端 SpessaSynth 从 A5 同一 Current 快照中的 MIDI 和内置音色合成；
 36. “另存为”生成新项目且不保留原 Git 历史。
 37. 同一窗口从 Project A 切到 Project B 时不启动第二个 Core/MCP，正式产品的 Core/MCP/Agent 进程与 MCP Endpoint 保持不变。
 38. 若切换时存在 Agent execution 或 Active Task，UI 必须先提示；确认后等待统一 Cancel、必要的 Task rollback 与旧 Project 安全关闭完成才进入 B，拒绝或失败时保持 A。

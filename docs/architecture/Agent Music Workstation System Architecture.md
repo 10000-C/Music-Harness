@@ -93,7 +93,7 @@
 | ADR-058 | Composition Resize | 新增 Agent MCP Tool `resizeComposition({ envelope, targetMeasureCount })`。只允许全六轨 `wholeProject`；Core 使用最终 Global Meter + PPQ=960 推导目标 Tick。扩长补尾部 Rest，等长 no-op，缩短若会删除已有音乐/局部 Tempo/Key 则拒绝。不得向 Agent 暴露 append delta 或 targetTicks。 |
 | ADR-059 | Scope / Length 解耦 | Scope 是写授权，Composition length 是工程结构事实。`requestScopeExtension` 不创建未来时间轴；`resizeComposition` 不修改 Scope。`wholeProject` 始终指整个当前 Candidate，而非 Task 创建时冻结的 Tick 窗口。Task-bound read/replace 可提供 `targetScope`，但 A3 必须验证其为当前 Task Scope 的子集，借此允许 wholeProject 授权下的分段 timeRange 操作。 |
 | ADR-060 | Recoverable Validation | A2 Validation Error 必须可供 Agent 确定性修复。`TRACK_LENGTH_MISMATCH` 附各轨实际 Tick；ABC parser warning 在 adapter 边界去 HTML、聚合同类、限制返回规模并提供稳定 syntax hint。 |
-| ADR-061 | Export Preparation | 正式导出仅从 clean Current `main` HEAD 派生。A5 在 A1 项目级串行协调下捕获一个不可变 Current snapshot，随后用 A2 最终编译产生同 revision 的 Canonical ABC 与 Standard MIDI bytes。MIDI 直接由桌面层写出；WAV 由桌面 Renderer 使用 abcjs Synth 消费 Canonical ABC。openDAW 不参与正式导出。 |
+| ADR-061 | Export Preparation | 正式导出仅从 clean Current `main` HEAD 派生。A5 在 A1 项目级串行协调下捕获一个不可变 Current snapshot，随后用 A2 最终编译产生同 revision 的 Canonical ABC 与 Standard MIDI bytes。MIDI 直接由桌面层写出；WAV 由桌面 Renderer 的 Worker 使用 SpessaSynth 从同一份 MIDI 合成。openDAW 不参与正式导出。 |
 | ADR-061 | Tick-0 Global Events | `Q:`/`K:` header 分别是 Tick 0 Initial Tempo/Key 的唯一来源；inline `[Q:]`/`[K:]` 只允许 `tick > 0`。初始 Tempo 通过 `updateMusicalProperties` 修改，不允许重复 tick-0 map entry。 |
 | ADR-062 | Scope Extension Operation | Pending Scope Extension 是 A3 一等 Task 状态，并携带 `operationId/requestId/requestedScope/fromScopeRevision/createdAt`。`requestScopeExtension` 创建/恢复 `scopeExtension` Operation；Agent 用通用 `getOperation` 查询，用 `cancelOperation` 显式撤回。Task cancel / Agent loss 结束 Active Task 时 pending 随 Task 失效；P0 不设置 TTL。 |
 | ADR-063 | Recoverable Core Operations | 仅将可能跨单次 RPC 等待人工/外部事件的流程建模为 Operation；P0 为 generationPlan 与 scopeExtension。Operation 使用 caller-stable UUID，状态为 pending/succeeded/rejected/cancelled/failed；`getOperation`/`cancelOperation` 为通用能力。普通读写/resize/finish 保持同步 Tool。Operation 结果在 Core runtime 生命周期内可恢复；显式 cancel 才是业务取消。 |
@@ -1535,17 +1535,17 @@ A5 使用 A2 现有 `StandardMidiDocument.fileBytes`。不得新增 abcjs MIDI �
 
 ### 18.3 Canonical ABC
 
-Canonical `composition.abc` 不是 P0 用户导出格式。A5 将其作为同一 Current revision 的已验证内部数据交给桌面 WAV 合成链。
+Canonical `composition.abc` 不是 P0 用户导出格式。A5 验证该版本并编译成含 Bank Select 和 Program Change 的 Standard MIDI。
 
 ### 18.4 WAV
 
-桌面 Renderer 使用 abcjs Synth 从 `PreparedCurrentExport.canonicalAbc` 合成整曲 WAV。该链路依赖 Web Audio/abcjs 资源环境，不进入 Music Core A5，也不经过 `OpenDawRuntimeAdapter`。
+桌面 Renderer 在独立 Worker 中使用 SpessaSynth 从 `PreparedCurrentExport.midiFileBytes` 合成 44.1 kHz 双声道 PCM16 WAV。渲染与试听共用 `studio.sf3` 和 MIDI 时长处理，保留尾部休止，并在曲末最多额外保留两秒尾音。合成不进入 Music Core A5，也不经过 `OpenDawRuntimeAdapter`。
 
 桌面导出 Gate 必须验证：
 
-- abcjs Synth 与打包资源可用；
+- SpessaSynth 与打包音色库可用；
 - 生成 WAV 的时长与尾音符合产品语义；
-- 进度/取消能力按实际 abcjs 集成能力定义并验证；
+- 取消导出时终止渲染 Worker，不提交文件写入；
 - 失败或取消不破坏既有目标文件；
 - Windows 中文路径、长路径和目标文件占用行为。
 
@@ -1596,7 +1596,7 @@ repairAttempt, finalStatus, durationMs, modelConfigurationIdPerCall
 - Project Store 在 `.agent-music/locks/` 维护跨实例项目写锁，同一项目同时最多一个可写应用实例；
 - 创建或打开项目时获取写锁，正常关闭时释放；stale lock 可安全识别，失锁实例后续写入必须 fail-closed；
 - 读取可以并发；
-- Git 与 ABC/MIDI 编译不运行于 Renderer 音频线程；桌面 abcjs WAV 合成不得阻塞 UI 主交互。
+- Git 与 ABC/MIDI 编译不运行于 Renderer 音频线程；桌面 Worker WAV 合成不得阻塞 UI 主交互。
 - 取消令牌传播到模型、MCP、编译和渲染；
 - 优先保证 UI 可响应、Task 可取消和 Current 不损坏；
 - Candidate 更新可按受影响轨道重建 Mapping，但结构、Meter、Tempo 或 Key 变化允许全量编译。
@@ -1671,7 +1671,7 @@ repairAttempt, finalStatus, durationMs, modelConfigurationIdPerCall
 | TG-007 | MCP HTTP | localhost、随机端口、Token 和多实例描述文件。 |
 | TG-008 | Strands Chat Completions Integration | 保留 Tool Call、流式、取消和错误映射的既有行为 Gate；正式 A4 通过 Strands 原生 Chat Completions 集成满足，不要求自研 SSE Provider Adapter。 |
 | TG-009 | MIDI 导出 | 保留核心工程数据。 |
-| TG-010 | WAV | 桌面 abcjs Synth、资源加载、时长/尾音、取消能力与原子文件输出。 |
+| TG-010 | WAV | 桌面 SpessaSynth、音色库加载、时长/尾音、取消能力与原子文件输出。 |
 
 ---
 
@@ -1684,7 +1684,7 @@ repairAttempt, finalStatus, durationMs, modelConfigurationIdPerCall
 | Scope Mapping 错误 | Agent 越界修改 | Hash 绑定、写前重建、边界夹具和属性测试。 |
 | 固定 PPQ 无法表示某些时值 | 编曲无法无损编译 | 明确拒绝，不静默量化；Gate 验证支持语法范围。 |
 | openDAW API 不稳定 | 试听受阻 | 强制 Runtime Adapter、锁定 SDK/Core 版本并保留播放技术 Gate。 |
-| abcjs 音频环境或资源异常 | WAV 导出失败 | B5 固化 abcjs/Web Audio 资源加载方式，并用桌面集成 Gate 验证时长、尾音、失败安全和 Windows 路径。 |
+| SpessaSynth 或音色库异常 | WAV 导出失败 | B5 使用本地打包的 FluidR3 音色库，并用桌面集成 Gate 验证时长、尾音、失败安全和 Windows 路径。 |
 | 自研时间轴交互复杂 | 缩放、滚动、选区和 Playhead 行为不一致 | P0 只做只读六轨与连续 Scope；统一 Tick 坐标模型和交互测试。 |
 | UI 直接依赖 openDAW 对象 | Canonical ABC 失去唯一事实来源 | Adapter 不暴露 BoxGraph/UUID；UI 只消费 TimelineViewModel 和领域命令。 |
 | Windows worktree 残留 | 无法打开项目或磁盘污染 | 独立内部目录、stale lock、启动清理和故障注入。 |

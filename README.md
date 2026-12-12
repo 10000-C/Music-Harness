@@ -9,8 +9,23 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 - **Electron desktop app** (Windows 10/11 first) with a **React + TypeScript** renderer.
 - The renderer talks to a **core service** (a separate child process) over typed IPC — not directly to the filesystem or Git.
 - The core service owns the music domain: compositions are stored as a single canonical `composition.abc`, and edits are staged through a **Candidate → Task → Git worktree** transaction model before being accepted as the new `Current`.
-- Playback runs in the renderer via **openDAW / SpessaSynth**.
+- Current and Candidate use SpessaSynth with a local six-preset [FluidR3 GM SoundFont](apps/workstation/src/renderer/public/soundfonts/FluidR3-LICENSE.txt). The same MIDI and SoundFont drive offline stereo WAV export from saved Current. Mute and Solo affect monitoring only.
 - The **agent service** runs `codex exec` with the local Music Core MCP server. Each chat binds to one Codex thread on its first turn.
+
+## Default instruments
+
+| Track   | MIDI channel | GM program (zero-based) | Preset          |
+| ------- | -----------: | ----------------------: | --------------- |
+| Drums   |           10 |                       0 | Standard Kit    |
+| Bass    |            1 |                      33 | Fingered Bass   |
+| Guitar  |            2 |                      27 | Clean Guitar    |
+| Piano   |            3 |                       0 | Grand Piano     |
+| Strings |            4 |                      48 | String Ensemble |
+| Winds   |            5 |                      73 | Flute           |
+
+The drum track uses GM percussion pitches. In C major, `C,,` plays the kick, `D,,` the snare and `^F,,` the closed hi-hat. MIDI files carry bank and program events, not samples. External players use their own sound banks.
+
+The app ships `studio.sf3`. To rebuild it, extract `FluidR3_GM.sf2` from the Debian package linked in the license notice. With FFmpeg and libvorbis installed, run `pnpm exec tsx apps/workstation/src/dev/build-studio-soundfont.ts /path/to/FluidR3_GM.sf2` from the repository root.
 
 ## Repository layout
 
