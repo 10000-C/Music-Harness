@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { createInitialComposition } from '../src/core/project/initial-composition.js';
 import { renderStudioWav } from '../src/renderer/export/render-studio-wav.js';
-import { TRACK_IDS } from '@agent-music/contracts';
+import {
+  TRACK_IDS,
+  SOUND_PRESETS,
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
+} from '@agent-music/contracts';
 import {
   BasicMIDI,
   BasicSoundBank,
@@ -111,3 +116,86 @@ it('keeps silent bars and leading rests in the stereo WAV and lets notes ring ou
   expect(keys.subarray(bar / 2, bar).some((sample) => sample !== 0)).toBe(true);
   expect(keys.subarray(bar).some((sample) => sample !== 0)).toBe(true);
 });
+
+it('selects every catalog entry without fallback and produces audio on its channel', async () => {
+  const bytes = await readFile(
+    new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+  );
+  await BasicSoundBank.isSF3DecoderReady;
+  const bank = SoundBankLoader.fromArrayBuffer(Uint8Array.from(bytes).buffer);
+  expect(bank.presets).toHaveLength(SOUND_PRESETS.length);
+  const synth = new SpessaSynthProcessor(44100, { effectsEnabled: false });
+  try {
+    synth.soundBankManager.addSoundBank(bank, 'studio');
+    for (const preset of SOUND_PRESETS) {
+      const channel = preset.drums ? 9 : 1;
+      synth.stopAllChannels(true);
+      synth.programChange(channel, preset.program);
+      const actual = synth.midiChannels[channel]?.preset;
+      expect(actual?.program, preset.id).toBe(preset.program);
+      expect(actual?.isGMGSDrum, preset.id).toBe(preset.drums);
+      synth.noteOn(
+        channel,
+        preset.drums ? 38 : preset.group === 'track.bass' ? 41 : 60,
+        95,
+      );
+      const left = new Float32Array(128);
+      const right = new Float32Array(128);
+      let peak = 0;
+      for (let i = 0; i < 80; i++) {
+        left.fill(0);
+        right.fill(0);
+        synth.process(left, right);
+        if (i > 6) peak = Math.max(peak, ...left, ...right);
+      }
+      expect(peak, preset.id).toBeGreaterThan(0.0001);
+    }
+  } finally {
+    synth.destroySynthProcessor();
+  }
+}, 15000);
+
+it('renders real volume, pan and brightness changes through the exported MIDI', async () => {
+  const bank = await readFile(
+    new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+  );
+  const abc = canonicalizeExternalAbc(
+    createInitialComposition().replace(
+      '[V:track.keys] z4',
+      '[V:track.keys] C4',
+    ),
+  );
+  async function measure(volume = 100, brightness = 64, pan = 64) {
+    const config = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.keys', {
+      volume,
+      brightness,
+      pan,
+    });
+    const bytes = await renderStudioWav(
+      compileComposition(abc, config).playback.midiDocument.fileBytes,
+      Uint8Array.from(bank).buffer,
+    );
+    const pcm = new Int16Array(bytes.buffer, 44);
+    let left = 0,
+      right = 0,
+      high = 0;
+    for (let i = 2; i < 30000; i += 2) {
+      const l = pcm[i] ?? 0;
+      left += l * l;
+      right += (pcm[i + 1] ?? 0) ** 2;
+      high += (l - (pcm[i - 2] ?? 0)) ** 2;
+    }
+    return {
+      energy: left + right,
+      balance: left / (left + right),
+      high: high / left,
+    };
+  }
+  const neutral = await measure();
+  expect(neutral.energy).toBeGreaterThan(0);
+  expect((await measure(45)).energy).toBeLessThan(neutral.energy / 2);
+  expect((await measure(100, 36)).high).toBeLessThan(neutral.high / 2);
+  expect((await measure(100, 64, 0)).balance).toBeGreaterThan(
+    (await measure(100, 64, 127)).balance,
+  );
+}, 15000);
