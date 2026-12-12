@@ -69,6 +69,112 @@ const CLIP_LAYOUTS = {
   'track.winds': [{ startTick: 7680, endTick: 13440 }],
 };
 
+const buildTrackNotes = (trackId) => {
+  const clips = CLIP_LAYOUTS[trackId];
+  const notes = [];
+  for (const clip of clips) {
+    if (trackId === 'track.drums') {
+      const pattern = [
+        [0, 36, 114],
+        [480, 42, 68],
+        [960, 38, 102],
+        [1440, 42, 74],
+        [1920, 36, 108],
+        [2400, 46, 82],
+        [2880, 38, 106],
+        [3360, 42, 70],
+      ];
+      for (let bar = clip.startTick; bar < clip.endTick; bar += 3840) {
+        for (const [offset, pitch, velocity] of pattern) {
+          if (bar + offset + 240 <= clip.endTick) {
+            notes.push({
+              startTick: bar + offset,
+              durationTick: 240,
+              pitch,
+              velocity,
+            });
+          }
+        }
+      }
+    } else if (trackId === 'track.bass') {
+      const bassPitches = [38, 38, 41, 43, 45, 43, 41, 36];
+      let idx = 0;
+      for (let t = clip.startTick; t + 960 <= clip.endTick; t += 960) {
+        notes.push({
+          startTick: t,
+          durationTick: 780,
+          pitch: bassPitches[idx % bassPitches.length],
+          velocity: 88 + ((idx * 9) % 24),
+        });
+        idx += 1;
+      }
+    } else if (trackId === 'track.guitar') {
+      const arp = [62, 65, 69, 72, 69, 65, 67, 70, 74, 70, 67, 64];
+      let idx = 0;
+      for (let t = clip.startTick; t + 480 <= clip.endTick; t += 480) {
+        notes.push({
+          startTick: t,
+          durationTick: 420,
+          pitch: arp[idx % arp.length],
+          velocity: 74 + ((idx * 11) % 34),
+        });
+        idx += 1;
+      }
+    } else if (trackId === 'track.keys') {
+      const chords = [
+        [62, 65, 69],
+        [60, 64, 67],
+        [58, 62, 65],
+        [57, 61, 64, 69],
+      ];
+      let idx = 0;
+      for (let t = clip.startTick; t + 1920 <= clip.endTick; t += 1920) {
+        for (const pitch of chords[idx % chords.length]) {
+          notes.push({
+            startTick: t,
+            durationTick: 1740,
+            pitch,
+            velocity: 76 + ((idx * 7) % 22),
+          });
+        }
+        idx += 1;
+      }
+    } else if (trackId === 'track.strings') {
+      const lines = [
+        [69, 74],
+        [67, 72],
+        [65, 70],
+        [69, 76],
+      ];
+      let idx = 0;
+      for (let t = clip.startTick; t + 2880 <= clip.endTick; t += 2880) {
+        for (const pitch of lines[idx % lines.length]) {
+          notes.push({
+            startTick: t,
+            durationTick: 2720,
+            pitch,
+            velocity: 82 + ((idx * 8) % 24),
+          });
+        }
+        idx += 1;
+      }
+    } else {
+      const melody = [74, 76, 77, 81, 79, 77, 76, 74];
+      let idx = 0;
+      for (let t = clip.startTick; t + 720 <= clip.endTick; t += 720) {
+        notes.push({
+          startTick: t,
+          durationTick: 600,
+          pitch: melody[idx % melody.length],
+          velocity: 80 + ((idx * 10) % 28),
+        });
+        idx += 1;
+      }
+    }
+  }
+  return notes;
+};
+
 const buildPlaybackSnapshot = (source) => ({
   projectId: PROJECT_ID,
   revision: source.revision,
@@ -95,12 +201,7 @@ const buildPlaybackSnapshot = (source) => ({
       tracks: TRACK_IDS.map((trackId, index) => ({
         trackId,
         channel: index === 0 ? 9 : index,
-        notes: CLIP_LAYOUTS[trackId].map((clip, clipIdx) => ({
-          startTick: clip.startTick,
-          durationTick: Math.min(960, clip.endTick - clip.startTick),
-          pitch: 48 + index * 4 + clipIdx * 2,
-          velocity: 84,
-        })),
+        notes: buildTrackNotes(trackId),
       })),
     },
   },

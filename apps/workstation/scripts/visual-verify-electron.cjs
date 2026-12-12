@@ -177,6 +177,33 @@ async function runAudit() {
       JSON.stringify(playheadAlignment),
     );
 
+    // 3b. Check musical clip MIDI/waveform previews render visibly inside clips
+    const clipPreviewCheck = await win.webContents.executeJavaScript(`
+      (() => {
+        const svgs = [...document.querySelectorAll('.clip-music-preview__svg')];
+        const drumLines = document.querySelectorAll('.clip-music-preview__hit').length;
+        const melodicRects = document.querySelectorAll('.clip-music-preview__note').length;
+        const envelopes = document.querySelectorAll('.clip-music-preview__envelope').length;
+        const sized = svgs.every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 20 && r.height > 20;
+        });
+        return {
+          ok: svgs.length >= 6 && drumLines > 0 && melodicRects > 0 && envelopes >= 6 && sized,
+          svgCount: svgs.length,
+          drumLines,
+          melodicRects,
+          envelopes,
+          sized,
+        };
+      })()
+    `);
+    record(
+      'clip-music-preview-rendered',
+      clipPreviewCheck.ok,
+      JSON.stringify(clipPreviewCheck),
+    );
+
     // 4. Open Project Overflow Menu (...) and run REAL occlusion hit-test via elementFromPoint!
     await win.webContents.executeJavaScript(`
       (() => {
