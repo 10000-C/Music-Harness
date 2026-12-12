@@ -1,6 +1,12 @@
-import type { CandidateId } from '@agent-music/contracts';
+import {
+  type CandidateId,
+  type SoundConfig,
+  parseSoundConfig,
+  serializeSoundConfig,
+} from '@agent-music/contracts';
 import { execFile } from 'node:child_process';
 import {
+  lstat,
   mkdir,
   open,
   readFile,
@@ -10,10 +16,12 @@ import {
   unlink,
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 
 const execFileAsync = promisify(execFile);
+const SOUND_FILE = 'sound-config.json';
+const authorityPaths = ['project.json', 'composition.abc', SOUND_FILE];
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -27,6 +35,8 @@ export interface CandidateWorkspace {
 export interface CandidateAuthoritySnapshot {
   readonly projectManifestSource: string;
   readonly compositionSource: string;
+  /** Absent only for legacy projects that have never saved a sound change. */
+  readonly soundConfig?: SoundConfig;
 }
 
 export interface CandidateChangeSet {
@@ -44,9 +54,17 @@ export interface CandidateRepository {
   readAuthority(
     workspace: CandidateWorkspace,
   ): Promise<CandidateAuthoritySnapshot>;
+  readCheckpoint(
+    workspace: CandidateWorkspace,
+    revision: string,
+  ): Promise<CandidateAuthoritySnapshot>;
   writeComposition(
     workspace: CandidateWorkspace,
     compositionSource: string,
+  ): Promise<void>;
+  writeSoundConfig(
+    workspace: CandidateWorkspace,
+    config: SoundConfig,
   ): Promise<void>;
   inspectChanges(workspace: CandidateWorkspace): Promise<CandidateChangeSet>;
   createCheckpoint(
@@ -91,6 +109,23 @@ const exists = async (path: string): Promise<boolean> => {
   }
 };
 
+const fileState = async (
+  path: string,
+): Promise<'file' | 'missing' | 'unsafe'> => {
+  try {
+    return (await lstat(path)).isFile() ? 'file' : 'unsafe';
+  } catch (error) {
+    if (isMissing(error)) return 'missing';
+    throw error;
+  }
+};
+
+const readRegularFile = async (path: string): Promise<string> => {
+  if ((await fileState(path)) !== 'file')
+    throw new Error('Expected a regular file');
+  return readFile(path, 'utf8');
+};
+
 const assertNotAborted = (signal: AbortSignal | undefined): void => {
   if (signal?.aborted === true) {
     throw signal.reason instanceof Error
@@ -104,15 +139,14 @@ const atomicWrite = async (path: string, source: string): Promise<void> => {
     dirname(path),
     `.${basename(path)}.${randomUUID()}.tmp`,
   );
-  const handle = await open(temporaryPath, 'w', 0o600);
+  const handle = await open(temporaryPath, 'wx', 0o600);
   try {
-    await handle.writeFile(source, 'utf8');
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-
-  try {
+    try {
+      await handle.writeFile(source, 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(temporaryPath, path);
   } catch (error) {
     await unlink(temporaryPath).catch(() => undefined);
@@ -154,13 +188,61 @@ export class CandidateGitRepository implements CandidateRepository {
     workspace: CandidateWorkspace,
   ): Promise<CandidateAuthoritySnapshot> {
     try {
-      const [projectManifestSource, compositionSource] = await Promise.all([
-        readFile(join(workspace.worktreePath, 'project.json'), 'utf8'),
-        readFile(join(workspace.worktreePath, 'composition.abc'), 'utf8'),
-      ]);
-      return { projectManifestSource, compositionSource };
+      const [projectManifestSource, compositionSource, soundConfig] =
+        await Promise.all([
+          readRegularFile(join(workspace.worktreePath, 'project.json')),
+          readRegularFile(join(workspace.worktreePath, 'composition.abc')),
+          this.readWorkspaceSound(workspace),
+        ]);
+      return {
+        projectManifestSource,
+        compositionSource,
+        ...(soundConfig && { soundConfig }),
+      };
     } catch {
       throw new CandidateRepositoryError('readAuthority');
+    }
+  }
+
+  public async readCheckpoint(
+    workspace: CandidateWorkspace,
+    revision: string,
+  ): Promise<CandidateAuthoritySnapshot> {
+    try {
+      const { worktreePath } = workspace;
+      const blobs = await this.authorityBlobs(worktreePath, revision);
+      const show = async (file: string) => {
+        const id = blobs.get(file);
+        if (!id) throw new Error(`Missing ${file} in checkpoint`);
+        return this.runGit(worktreePath, ['show', id]);
+      };
+      const [projectManifestSource, compositionSource, config] =
+        await Promise.all([
+          show('project.json'),
+          show('composition.abc'),
+          blobs.has(SOUND_FILE) ? show(SOUND_FILE) : undefined,
+        ]);
+      return {
+        projectManifestSource,
+        compositionSource,
+        ...(config !== undefined && { soundConfig: parseSoundConfig(config) }),
+      };
+    } catch {
+      throw new CandidateRepositoryError('readCheckpoint');
+    }
+  }
+
+  public async writeSoundConfig(
+    workspace: CandidateWorkspace,
+    config: SoundConfig,
+  ): Promise<void> {
+    try {
+      const source = serializeSoundConfig(config);
+      parseSoundConfig(source);
+      await this.readWorkspaceSound(workspace);
+      await atomicWrite(join(workspace.worktreePath, SOUND_FILE), source);
+    } catch {
+      throw new CandidateRepositoryError('writeSoundConfig');
     }
   }
 
@@ -182,7 +264,7 @@ export class CandidateGitRepository implements CandidateRepository {
     workspace: CandidateWorkspace,
   ): Promise<CandidateChangeSet> {
     try {
-      const [trackedOutput, untrackedOutput] = await Promise.all([
+      const [trackedOutput, untrackedOutput, soundState] = await Promise.all([
         this.runGit(workspace.worktreePath, [
           'diff',
           '--name-only',
@@ -197,13 +279,16 @@ export class CandidateGitRepository implements CandidateRepository {
           '--exclude-standard',
           '-z',
         ]),
+        this.workspaceSoundState(workspace),
       ]);
       const tracked = this.parseNullPaths(trackedOutput);
       const untracked = this.parseNullPaths(untrackedOutput);
       const changed = new Set([...tracked, ...untracked]);
-      const unexpectedPaths = [...changed]
-        .filter((path) => path !== 'composition.abc' && path !== 'project.json')
-        .sort();
+      const unexpectedPaths = [...changed].filter(
+        (path) => !authorityPaths.includes(path),
+      );
+      if (soundState === 'unsafe') unexpectedPaths.push(SOUND_FILE);
+      unexpectedPaths.sort();
 
       return {
         compositionChanged: changed.has('composition.abc'),
@@ -220,16 +305,22 @@ export class CandidateGitRepository implements CandidateRepository {
     message: string,
   ): Promise<string> {
     try {
+      const { soundConfig } = await this.readAuthority(workspace);
+      const files = ['composition.abc', ...(soundConfig ? [SOUND_FILE] : [])];
       await this.runGit(workspace.worktreePath, [
         'add',
+        '--force',
         '--',
-        'composition.abc',
+        ...files,
       ]);
       await this.runGit(workspace.worktreePath, [
         'commit',
         '--allow-empty',
+        '--only',
         '-m',
         message,
+        '--',
+        ...files,
       ]);
       return (
         await this.runGit(workspace.worktreePath, ['rev-parse', 'HEAD'])
@@ -246,6 +337,12 @@ export class CandidateGitRepository implements CandidateRepository {
     try {
       await this.runGit(workspace.worktreePath, ['reset', '--hard', revision]);
       await this.runGit(workspace.worktreePath, ['clean', '-fd']);
+      await this.runGit(workspace.worktreePath, [
+        'clean',
+        '-fdx',
+        '--',
+        SOUND_FILE,
+      ]);
     } catch {
       throw new CandidateRepositoryError('resetTo');
     }
@@ -273,27 +370,66 @@ export class CandidateGitRepository implements CandidateRepository {
       throw new CandidateRepositoryError('commitCompositionToCurrent');
     }
 
-    let originalMainRevision: string | undefined;
+    const soundPath = join(projectPath, SOUND_FILE);
+    const compositionPath = join(projectPath, 'composition.abc');
+    let originalComposition: string | undefined;
+    let originalSound: string | undefined;
+    let wroteSound = false;
+    let staged = false;
     try {
-      originalMainRevision = (
+      const originalMainRevision = (
         await this.runGit(projectPath, ['rev-parse', 'main'])
       ).trim();
+      if (originalMainRevision !== workspace.baseRevision) {
+        throw new CandidateRepositoryError('commitCompositionToCurrent');
+      }
+      const [checkpoint, mainBlobs, working] = await Promise.all([
+        this.runGit(workspace.worktreePath, ['rev-parse', 'HEAD']),
+        this.authorityBlobs(projectPath, originalMainRevision),
+        this.readAuthority(workspace),
+      ]);
+      // Ready candidates use one immutable checkpoint for both files. Direct
+      // repository callers can still accept before the first checkpoint.
+      const source =
+        checkpoint.trim() === workspace.baseRevision
+          ? working
+          : await this.readCheckpoint(workspace, checkpoint.trim());
+      let previousSound: SoundConfig | undefined;
+      if (mainBlobs.has(SOUND_FILE)) {
+        if (!source.soundConfig)
+          throw new Error('Missing candidate sound config');
+        originalSound = await readRegularFile(soundPath);
+        previousSound = parseSoundConfig(originalSound);
+      } else if ((await fileState(soundPath)) !== 'missing') {
+        throw new Error('Untracked Current sound config');
+      }
+      const files = [
+        'composition.abc',
+        ...(source.soundConfig ? [SOUND_FILE] : []),
+      ];
+      const previous = await readRegularFile(compositionPath);
       assertNotAborted(signal);
-
-      const source = await readFile(
-        join(workspace.worktreePath, 'composition.abc'),
-        'utf8',
-      );
-      assertNotAborted(signal);
-      await atomicWrite(join(projectPath, 'composition.abc'), source);
-      assertNotAborted(signal);
-      await this.runGit(projectPath, ['add', '--', 'composition.abc']);
+      if (previous !== source.compositionSource) {
+        await atomicWrite(compositionPath, source.compositionSource);
+        originalComposition = previous;
+        assertNotAborted(signal);
+      }
+      if (
+        source.soundConfig &&
+        !isDeepStrictEqual(previousSound, source.soundConfig)
+      ) {
+        await atomicWrite(soundPath, serializeSoundConfig(source.soundConfig));
+        wroteSound = true;
+        assertNotAborted(signal);
+      }
+      await this.runGit(projectPath, ['add', '--force', '--', ...files]);
+      staged = true;
       assertNotAborted(signal);
 
       try {
         await this.runGit(
           projectPath,
-          ['commit', '--allow-empty', '-m', message],
+          ['commit', '--allow-empty', '--only', '-m', message, '--', ...files],
           signal,
         );
       } catch (error) {
@@ -314,16 +450,32 @@ export class CandidateGitRepository implements CandidateRepository {
       }
       return currentRevision;
     } catch {
-      await this.runGit(projectPath, [
-        'restore',
-        '--source',
-        'main',
-        '--staged',
-        '--worktree',
-        '--',
-        'project.json',
-        'composition.abc',
-      ]).catch(() => undefined);
+      // An index lock can prevent even staging the new config. Restore the
+      // worktree independently, including absence on a legacy main.
+      const rollback: Promise<unknown>[] = [];
+      if (staged) {
+        rollback.push(
+          this.runGit(projectPath, [
+            'reset',
+            '--quiet',
+            workspace.baseRevision,
+            '--',
+            'composition.abc',
+            SOUND_FILE,
+          ]),
+        );
+      }
+      if (originalComposition !== undefined) {
+        rollback.push(atomicWrite(compositionPath, originalComposition));
+      }
+      if (wroteSound) {
+        rollback.push(
+          originalSound === undefined
+            ? unlink(soundPath)
+            : atomicWrite(soundPath, originalSound),
+        );
+      }
+      await Promise.allSettled(rollback);
       throw new CandidateRepositoryError('commitCompositionToCurrent');
     }
   }
@@ -395,6 +547,55 @@ export class CandidateGitRepository implements CandidateRepository {
     } catch {
       throw new CandidateRepositoryError('listCandidateResourceIds');
     }
+  }
+
+  private async authorityBlobs(
+    repositoryPath: string,
+    revision: string,
+  ): Promise<Map<string, string>> {
+    if (revision.startsWith('-'))
+      throw new Error('Invalid checkpoint revision');
+    const tree = await this.runGit(repositoryPath, [
+      'ls-tree',
+      '-z',
+      revision,
+      '--',
+      ...authorityPaths,
+    ]);
+    const blobs = new Map<string, string>();
+    for (const entry of this.parseNullPaths(tree)) {
+      // Only regular files: never interpret a symlink target as file contents.
+      const match = /^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/u.exec(entry);
+      if (!match?.[1] || !match[2])
+        throw new Error('Invalid authority file mode');
+      blobs.set(match[2], match[1]);
+    }
+    return blobs;
+  }
+
+  private async workspaceSoundState(
+    workspace: CandidateWorkspace,
+  ): Promise<'file' | 'missing' | 'unsafe'> {
+    const { worktreePath, baseRevision } = workspace;
+    const state = await fileState(join(worktreePath, SOUND_FILE));
+    if (state !== 'missing') return state;
+    // A legacy base can gain sound at an earlier checkpoint of this candidate.
+    const [base, head] = await Promise.all([
+      this.authorityBlobs(worktreePath, baseRevision),
+      this.authorityBlobs(worktreePath, 'HEAD'),
+    ]);
+    return base.has(SOUND_FILE) || head.has(SOUND_FILE) ? 'unsafe' : 'missing';
+  }
+
+  private async readWorkspaceSound(
+    workspace: CandidateWorkspace,
+  ): Promise<SoundConfig | undefined> {
+    const state = await this.workspaceSoundState(workspace);
+    if (state === 'missing') return undefined;
+    if (state === 'unsafe') throw new Error('Unsafe or deleted sound config');
+    return parseSoundConfig(
+      await readFile(join(workspace.worktreePath, SOUND_FILE), 'utf8'),
+    );
   }
 
   private async runGit(

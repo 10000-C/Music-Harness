@@ -83,6 +83,13 @@ const createHarness = (options?: { readonly cleanupFails?: boolean }) => {
       }),
     ),
     writeComposition: vi.fn(() => Promise.resolve()),
+    writeSoundConfig: vi.fn(() => Promise.resolve()),
+    readCheckpoint: vi.fn(() =>
+      Promise.resolve({
+        projectManifestSource: '{}',
+        compositionSource: initialSource,
+      }),
+    ),
     inspectChanges: vi.fn(() =>
       Promise.resolve({
         compositionChanged: false,
