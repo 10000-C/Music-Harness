@@ -123,6 +123,26 @@ interface Draft {
   readonly base: SoundRevision;
   readonly sound: SoundConfig;
 }
+export function restoreSoundPreview(
+  player: Pick<SourceAwarePlaybackAdapter, 'getSnapshot' | 'send'>,
+  draft: Draft,
+) {
+  const source = player.getSnapshot()?.activeSource;
+  if (
+    source?.revision !== draft.base.source.revision ||
+    (source.kind === 'candidate' ? source.candidateId : null) !==
+      draft.base.source.candidateId
+  )
+    return;
+  for (const { trackId } of changedSounds(draft.base.config, draft.sound)) {
+    void player.send({
+      type: 'previewSound',
+      trackId,
+      sound: draft.base.config.tracks[trackId],
+    });
+  }
+}
+
 export function useSoundReview({
   projectId,
   currentRevision,
@@ -230,11 +250,10 @@ export function useSoundReview({
   );
   const undo = useCallback(() => {
     if (!draft || savingRef.current) return;
-    for (const edit of changedSounds(draft.base.config, draft.sound))
-      audition('previewSound', edit.trackId, draft.base.config);
+    if (playback.current) restoreSoundPreview(playback.current, draft);
     setDraft(undefined);
     setError('');
-  }, [draft, audition]);
+  }, [draft, playback]);
   const confirmLeave = useCallback(() => {
     if (savingRef.current) return false;
     if (!draft) return true;
@@ -271,6 +290,8 @@ export function useSoundReview({
         changedSounds(draft.base.config, draft.sound),
       );
       if (adapter.current !== owner) return;
+      // A failed Candidate load preserves the old source. Release its draft locks first.
+      if (playback.current) restoreSoundPreview(playback.current, draft);
       setDraft(undefined);
       const result = await playback.current?.load({
         kind: 'candidate',

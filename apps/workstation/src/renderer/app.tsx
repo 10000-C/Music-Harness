@@ -1194,10 +1194,14 @@ const LiveProjectWorkspace = () => {
   const loadPlaybackSource = useCallback(async (source: RuntimeSource) => {
     const adapter = playbackAdapter.current;
     if (!adapter) return;
-    const result = await adapter.load(source);
-    if (playbackAdapter.current !== adapter || result.status === 'stale')
-      return;
-    if (result.status === 'failed') setMessage(result.failure.message);
+    setBusy(true);
+    try {
+      const result = await adapter.load(source);
+      if (playbackAdapter.current === adapter && result.status === 'failed')
+        setMessage(result.failure.message);
+    } finally {
+      if (playbackAdapter.current === adapter) setBusy(false);
+    }
   }, []);
 
   const resolveCandidate = useCallback(
