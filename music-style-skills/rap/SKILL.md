@@ -11,7 +11,7 @@ Use rap arranging as a pocket-, loop-, low-end-, and vocal-space lens rather tha
 
 1. Inspect the current material and requested scope.
 2. Choose the anchor lane before making drum, bass, or harmonic decisions.
-3. Call `music_style_reference` with this skill name and `style-guide.md` before making style-specific decisions.
+3. For more detail, call `getSkillReference` with `{"skillId":"style.rap","referenceId":"style-guide"}`.
 4. Determine the intended vocal pocket, perceived pulse, loop identity, kick/bass relationship, and intentional negative space.
 5. Prefer subtraction and small loop mutations over constant new layers.
 6. Form a concrete arrangement plan, then execute it through the music-editing tools available to the agent.

@@ -11,7 +11,7 @@ Use shoegaze as an arranging and composition lens, not as an effects preset.
 
 1. Inspect the existing musical material and the requested scope.
 2. Decide which identity-bearing dimensions actually need change: texture, guitar articulation, harmonic pacing, density/register, rhythm-section clarity, vocal role, or form.
-3. Call `music_style_reference` with this skill name and `style-guide.md` before making style-specific decisions.
+3. For more detail, call `getSkillReference` with `{"skillId":"style.shoegaze","referenceId":"style-guide"}`.
 4. Preserve strong existing material that already supports the requested direction.
 5. Form a concrete arrangement plan, then execute it through the music-editing tools available to the agent.
 6. Check that the result reads as shoegaze from composition and arrangement choices, not only from effect labels.

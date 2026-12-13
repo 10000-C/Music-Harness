@@ -11,7 +11,7 @@ Use Midwest emo as an arranging and composition lens centered on guitar conversa
 
 1. Inspect the current material and requested scope.
 2. Identify which dimensions need style-specific work: guitar interplay, voicing and voice-leading, rhythmic phrasing, bass/drum interaction, or dynamic architecture.
-3. Call `music_style_reference` with this skill name and `style-guide.md` before making style-specific decisions.
+3. For more detail, call `getSkillReference` with `{"skillId":"style.midwest-emo","referenceId":"style-guide"}`.
 4. Preserve memorable existing motifs and avoid adding complexity that does not strengthen the phrase.
 5. Form a concrete arrangement plan, then execute it through the music-editing tools available to the agent.
 6. Check that the result remains identifiable without relying on stereotypical tapping or effect choices.

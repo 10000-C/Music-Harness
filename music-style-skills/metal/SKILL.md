@@ -11,7 +11,7 @@ Use metal as a riff-, rhythm-, and energy-architecture lens rather than a generi
 
 1. Inspect the current material and requested scope.
 2. Identify the anchor lane before making strong stylistic decisions.
-3. Call `music_style_reference` with this skill name and `style-guide.md` before making style-specific decisions.
+3. For more detail, call `getSkillReference` with `{"skillId":"style.metal","referenceId":"style-guide"}`.
 4. Decide which identity-bearing dimensions need change: riff rhythm/articulation, tuning and register, guitar-bass-kick coordination, section contrast, pitch language, or form.
 5. Preserve strong existing riffs and avoid adding density that weakens physical impact.
 6. Form a concrete arrangement plan, then execute it through the music-editing tools available to the agent.

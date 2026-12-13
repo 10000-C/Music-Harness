@@ -11,7 +11,7 @@ Use pop as a hook, clarity, section-function, and arrangement-economy lens rathe
 
 1. Inspect the current material and requested scope.
 2. Choose the primary pop lane before making production-specific decisions.
-3. Call `music_style_reference` with this skill name and `style-guide.md` before making style-specific decisions.
+3. For more detail, call `getSkillReference` with `{"skillId":"style.pop","referenceId":"style-guide"}`.
 4. Identify the primary hook and what each section is supposed to contribute or withhold.
 5. Change only the dimensions that improve memorability, groove, contrast, vocal space, or payoff.
 6. Form a concrete arrangement plan, then execute it through the music-editing tools available to the agent.
