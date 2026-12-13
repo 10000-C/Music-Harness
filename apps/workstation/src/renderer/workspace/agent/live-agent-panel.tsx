@@ -8,7 +8,12 @@ import { StopIcon } from '@phosphor-icons/react/Stop';
 import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 
+import { useAudioDraft } from './audio-draft.js';
+import type { AudioDraft } from '../../core-client/listening.js';
+
 const toolLabels: Readonly<Record<string, string>> = {
+  listenReference: 'Listen to reference audio',
+  listenCandidate: 'Render and listen to Candidate',
   searchSkills: 'Find arranging skills',
   getSkill: 'Read arranging workflow',
   getSkillReference: 'Read style guide',
@@ -52,7 +57,7 @@ interface LiveAgentPanelProps {
   readonly projectOpen: boolean;
   readonly savingSound?: boolean;
   readonly onPromptChange: (value: string) => void;
-  readonly onSendMessage: () => void;
+  readonly onSendMessage: (audio: AudioDraft, queued: () => void) => void;
   readonly onCancel: () => void;
   readonly onCreateSession: () => void;
   readonly onSelectSession: (sessionId: AgentSessionId) => void;
@@ -73,6 +78,20 @@ export const LiveAgentPanel = ({
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const progressBodyRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
+  const audio = useAudioDraft();
+  const canSend =
+    projectOpen &&
+    !savingSound &&
+    !isExecuting &&
+    !audio.blocked &&
+    Boolean(
+      prompt.trim().length ||
+      audio.draft.reference !== undefined ||
+      audio.draft.candidate,
+    );
+  const send = () => {
+    if (canSend) onSendMessage(audio.draft, audio.queued);
+  };
   const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
   const error = state?.error ?? null;
@@ -322,7 +341,15 @@ export const LiveAgentPanel = ({
           </section>
         )}
       </div>
-      <div className="agent-composer">
+      <div
+        className="agent-composer"
+        onDrop={projectOpen ? audio.drop : undefined}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files'))
+            event.preventDefault();
+        }}
+      >
+        {projectOpen && audio.controls}
         <label htmlFor={composerId} className="sr-only">
           Message Music Harness
         </label>
@@ -348,7 +375,7 @@ export const LiveAgentPanel = ({
               (event.metaKey || event.ctrlKey)
             ) {
               event.preventDefault();
-              if (projectOpen && !savingSound && !isExecuting) onSendMessage();
+              send();
             }
           }}
         />
@@ -365,13 +392,13 @@ export const LiveAgentPanel = ({
           <button
             type="button"
             aria-label="Send musical request"
-            disabled={!projectOpen || savingSound || prompt.trim().length === 0}
+            disabled={!canSend}
             title={
               savingSound
                 ? 'Waiting for sound changes to finish saving'
                 : undefined
             }
-            onClick={onSendMessage}
+            onClick={send}
           >
             <PaperPlaneTiltIcon size={16} weight="fill" />
           </button>

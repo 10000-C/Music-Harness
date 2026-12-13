@@ -3038,6 +3038,71 @@ select {
   background: rgba(9, 10, 13, 0.4);
 }
 
+.audio-draft {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-draft__tools,
+.audio-draft label,
+.audio-draft button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.audio-draft label {
+  margin-left: auto;
+  cursor: pointer;
+}
+.audio-draft input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.audio-draft button {
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-well);
+  padding: 4px 7px;
+  color: inherit;
+  cursor: pointer;
+}
+.audio-draft button:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+.audio-draft__preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+.audio-draft__preview span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audio-draft audio {
+  width: 100%;
+  height: 32px;
+  grid-column: 1 / -1;
+  color-scheme: dark;
+}
+.audio-draft small {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.audio-draft [role='alert'] {
+  color: var(--danger);
+}
+.audio-draft [role='alert'] button {
+  display: inline;
+}
+
 .agent-composer textarea {
   display: block;
   width: 100%;
@@ -3069,7 +3134,7 @@ select {
     0 0 0 3px rgba(139, 124, 246, 0.14);
 }
 
-.agent-composer button {
+.agent-composer > button {
   position: absolute;
   right: 22px;
   bottom: 22px;
@@ -3088,12 +3153,12 @@ select {
     filter 140ms ease;
 }
 
-.agent-composer button:hover:not(:disabled) {
+.agent-composer > button:hover:not(:disabled) {
   filter: brightness(1.08);
   transform: translateY(-0.5px);
 }
 
-.agent-composer button:active:not(:disabled) {
+.agent-composer > button:active:not(:disabled) {
   transform: scale(0.94);
 }
 
