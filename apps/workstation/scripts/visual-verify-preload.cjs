@@ -446,16 +446,36 @@ const bridge = {
           activeAgentExecution.executionId !== executionId
         )
           return;
-        for (const listener of agentListeners) {
-          listener({
-            type: 'agent.toolStatus',
-            projectId: command.projectId,
-            sessionId: command.sessionId,
-            executionId,
+        const steps = [
+          {
             callId: 'call-1',
+            toolName: 'submitGenerationPlan',
+            status: 'succeeded',
+            summary: 'Lift guitar melody & warm string swells',
+          },
+          {
+            callId: 'call-2',
             toolName: 'getScopedComposition',
+            status: 'succeeded',
+            summary: 'Guitar, Strings',
+          },
+          {
+            callId: 'call-3',
+            toolName: 'replaceScopedMusic',
             status: 'running',
-          });
+            summary: 'Guitar, Strings',
+          },
+        ];
+        for (const step of steps) {
+          for (const listener of agentListeners) {
+            listener({
+              type: 'agent.toolStatus',
+              projectId: command.projectId,
+              sessionId: command.sessionId,
+              executionId,
+              ...step,
+            });
+          }
         }
       }, 40);
       return {
@@ -532,6 +552,50 @@ contextBridge.exposeInMainWorld('__visualAudit', {
       },
       candidatePlaybackSnapshot: ready
         ? { candidateId: CANDIDATE_ID, revision: 'cand-rev-0001' }
+        : null,
+    };
+    for (const listener of candidateListeners) {
+      listener(notification);
+    }
+  },
+  setLiveBuildingDemo: (enabled) => {
+    candidateReady = false;
+    candidateSequence += 1;
+    const snapshot = buildPlaybackSnapshot({
+      kind: 'candidate',
+      candidateId: CANDIDATE_ID,
+      revision: 'draft-2',
+    });
+    const notification = {
+      type: 'candidateState.event',
+      protocolVersion: 1,
+      projectId: PROJECT_ID,
+      event: {
+        type: 'candidate.changed',
+        requestId: `audit-live-${candidateSequence}`,
+        sequence: candidateSequence,
+        ...(enabled
+          ? {
+              candidate: {
+                candidateId: CANDIDATE_ID,
+                projectId: PROJECT_ID,
+                baseRevision: REVISION,
+                state: 'active',
+              },
+            }
+          : {}),
+      },
+      candidatePlaybackSnapshot: null,
+      liveDraftPreview: enabled
+        ? {
+            candidateId: CANDIDATE_ID,
+            revision: 'draft-2',
+            updatedAt: new Date().toISOString(),
+            actionLabel: 'Updated Guitar, Strings',
+            changedTrackIds: ['track.guitar', 'track.strings'],
+            timeline: snapshot.timeline,
+            compilation: snapshot.compilation,
+          }
         : null,
     };
     for (const listener of candidateListeners) {

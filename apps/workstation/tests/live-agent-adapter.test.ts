@@ -857,4 +857,83 @@ describe('LiveAgentAdapter', () => {
       { role: 'user', text: 'Write a Bb melody motif' },
     ]);
   });
+
+  it('preserves chronological activityHistory with semantic summaries across completed steps', async () => {
+    const { bridge, dispatchAgent, emit } = createFakeBridge();
+    const session = {
+      sessionId,
+      projectId,
+      createdAt: '2026-09-11T00:00:00.000Z',
+    };
+    dispatchAgent
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.active',
+          requestId: 'req-active',
+          session,
+          messages: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.session.listed',
+          requestId: 'req-list',
+          sessions: [session],
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        result: {
+          type: 'agent.message.accepted',
+          requestId: 'req-send',
+          executionId,
+        },
+      });
+
+    const adapter = createLiveAgentAdapter({ projectId, bridge });
+    await adapter.initialize();
+    await adapter.sendMessage('Build a 16-bar arrangement');
+    expect(adapter.getState().executionStartedAt).not.toBeNull();
+
+    const base = { projectId, sessionId, executionId };
+    emit({
+      type: 'agent.toolStatus',
+      ...base,
+      callId: 'c1',
+      toolName: 'resizeComposition',
+      status: 'running',
+      summary: '16 bars',
+    });
+    emit({
+      type: 'agent.toolStatus',
+      ...base,
+      callId: 'c1',
+      toolName: 'resizeComposition',
+      status: 'succeeded',
+      summary: '16 bars',
+    });
+    emit({
+      type: 'agent.toolStatus',
+      ...base,
+      callId: 'c2',
+      toolName: 'replaceScopedMusic',
+      status: 'running',
+      summary: 'Drums, Bass',
+    });
+
+    const history = adapter.getState().activityHistory;
+    expect(
+      history.map((s) => [s.callId, s.toolName, s.status, s.summary]),
+    ).toEqual([
+      ['c1', 'resizeComposition', 'succeeded', '16 bars'],
+      ['c2', 'replaceScopedMusic', 'running', 'Drums, Bass'],
+    ]);
+    expect(adapter.getState().lastActivityAt).not.toBeNull();
+
+    emit({ type: 'agent.executionCompleted', ...base });
+    expect(adapter.getState().activityHistory).toEqual([]);
+    expect(adapter.getState().executionStartedAt).toBeNull();
+  });
 });

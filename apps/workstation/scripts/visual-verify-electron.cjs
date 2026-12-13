@@ -459,9 +459,54 @@ async function runAudit() {
       JSON.stringify(agentSendCheck),
     );
 
-    // Complete the agent turn and verify both user + assistant messages remain visible
+    // 6c. Trigger Live Draft building progress while Agent is executing and verify
+    // both layers: BuildingStage + Live Draft MIDI tracks + persistent Agent step timeline
     await win.webContents.executeJavaScript(`
       (() => {
+        window.__visualAudit?.setLiveBuildingDemo(true);
+      })()
+    `);
+    await delay(200);
+    await capture(win, '09-live-arrangement-progress.png');
+
+    const liveProgressCheck = await win.webContents.executeJavaScript(`
+      (() => {
+        const stage = document.querySelector('.building-stage');
+        const map = document.querySelector('.arrangement-map');
+        const livePill = document.querySelector('.arrangement-map__live-pill');
+        const highlighted = document.querySelectorAll('.arrangement-map__track.is-live-updated').length;
+        const stepRows = document.querySelectorAll('.agent-progress__call').length;
+        const timer = document.querySelector('.agent-progress__timer')?.textContent?.trim();
+        const headline = stage?.querySelector('h2')?.textContent?.trim();
+        return {
+          ok:
+            stage !== null &&
+            headline === 'Updated Guitar, Strings' &&
+            map?.getAttribute('data-live-draft') === 'true' &&
+            livePill !== null &&
+            highlighted === 2 &&
+            stepRows >= 3 &&
+            typeof timer === 'string' &&
+            /^\\d{2}:\\d{2}$/.test(timer),
+          headline,
+          liveDraftAttr: map?.getAttribute('data-live-draft'),
+          hasLivePill: livePill !== null,
+          highlighted,
+          stepRows,
+          timer,
+        };
+      })()
+    `);
+    record(
+      'live-arrangement-progress-rendered',
+      liveProgressCheck.ok,
+      JSON.stringify(liveProgressCheck),
+    );
+
+    // Clear live building demo and complete the agent turn
+    await win.webContents.executeJavaScript(`
+      (() => {
+        window.__visualAudit?.setLiveBuildingDemo(false);
         window.__visualAudit?.completeAgentTurn();
       })()
     `);
