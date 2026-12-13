@@ -1,3 +1,4 @@
+import { prepareListening } from '../src/renderer/core-client/listening.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   AgentEvent,
@@ -936,4 +937,68 @@ describe('LiveAgentAdapter', () => {
     expect(adapter.getState().activityHistory).toEqual([]);
     expect(adapter.getState().executionStartedAt).toBeNull();
   });
+});
+
+it('shares one decode across excerpts, releases at the end and can replay the original file', async () => {
+  const { bridge, dispatchAgent } = createFakeBridge();
+  dispatchAgent.mockResolvedValue({ ok: true });
+  const decode = vi.fn(() =>
+    Promise.resolve({
+      sampleRate: 24000,
+      length: 4800,
+      duration: 0.2,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(4800).fill(0.25),
+    }),
+  );
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      decodeAudioData = decode;
+    },
+  );
+  vi.stubGlobal(
+    'FileReader',
+    class {
+      result = '';
+      onload?: () => void;
+      readAsDataURL(blob: Blob) {
+        void blob.arrayBuffer().then((bytes) => {
+          this.result =
+            'data:audio/wav;base64,' + Buffer.from(bytes).toString('base64');
+          this.onload?.();
+        });
+      }
+    },
+  );
+  const listening = prepareListening(
+    { reference: new File(['sound'], 'ref.wav'), candidate: false },
+    bridge,
+    projectId,
+  );
+  const request = (startSeconds: number) =>
+    listening.respond({
+      type: 'agent.audio.request',
+      projectId,
+      sessionId,
+      executionId,
+      clipId: crypto.randomUUID(),
+      request: { source: 'reference', startSeconds, durationSeconds: 0.1 },
+    });
+  try {
+    await request(0);
+    await request(0.1);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(dispatchAgent.mock.calls[1]?.[0]).toMatchObject({
+      clip: { ok: true, more: false, seconds: 0.1 },
+    });
+    await request(0);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(dispatchAgent.mock.calls[2]?.[0]).toMatchObject({
+      clip: { ok: true, more: true, seconds: 0.1 },
+    });
+  } finally {
+    listening.dispose();
+    vi.unstubAllGlobals();
+  }
 });

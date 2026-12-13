@@ -85,7 +85,7 @@ async function referenceClip(
       audio.getChannelData(channel).subarray(start, start + length),
   });
   return clip(
-    new Blob([wav.slice()]),
+    new Blob([wav]),
     length / sampleRate,
     start + length < audio.length,
   );
@@ -204,12 +204,21 @@ export function prepareListening(
         .then((bytes) =>
           new OfflineAudioContext(2, 1, 24000).decodeAudioData(bytes),
         );
-      const audio = await decoded;
-      if (audio.numberOfChannels > 2 || audio.duration > 1200)
+      const loading = decoded;
+      const audio = await loading;
+      signal.throwIfAborted();
+      if (audio.numberOfChannels > 2 || audio.duration > 1200) {
+        if (decoded === loading) decoded = undefined;
         return unavailable('Use a mono or stereo recording up to 20 minutes.');
-      return referenceClip(audio, request);
+      }
+      const result = await referenceClip(audio, request);
+      // A long arranging turn can continue for minutes after the final excerpt.
+      if (decoded === loading && (!result.ok || !result.more))
+        decoded = undefined;
+      return result;
     }
     if (request.source === 'candidate' && draft.candidate) {
+      decoded = undefined;
       if (rendering)
         return unavailable(
           'Already rendering a Candidate. Request one clip at a time.',
@@ -226,6 +235,7 @@ export function prepareListening(
   return {
     sources,
     dispose: () => {
+      decoded = undefined;
       controller.abort();
     },
     async respond(request: Request) {
