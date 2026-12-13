@@ -1,6 +1,7 @@
 import type { TurnListening } from '../runtime/listening.js';
 import { randomUUID } from 'node:crypto';
 import type {
+  AudioAsset,
   AgentToolActivity,
   AgentEvent,
   AgentExecutionId,
@@ -27,7 +28,11 @@ export interface AgentRuntimeResult {
 
 export type RuntimeEvent =
   | (AgentToolActivity & { readonly type: 'toolStatus' })
-  | { readonly type: 'reply'; readonly text: string }
+  | {
+      readonly type: 'reply';
+      readonly text: string;
+      readonly audioAsset?: AudioAsset;
+    }
   | { readonly type: 'tool'; readonly name: string; readonly value: unknown };
 
 export interface AgentRuntimePort {
@@ -642,6 +647,9 @@ export class AgentWorkflow {
             sessionId: execution.sessionId,
             executionId: execution.executionId,
             text: next.value.text,
+            ...(next.value.audioAsset
+              ? { audioAsset: next.value.audioAsset }
+              : {}),
           });
           continue;
         }

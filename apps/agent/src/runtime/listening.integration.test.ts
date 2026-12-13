@@ -110,20 +110,22 @@ it('delivers reference and candidate as native audio through the real CLI on new
       emit,
     );
     if (chat.type !== 'agent.session.created') throw new Error('no session');
-    for (const source of [
-      'reference',
-      'candidate',
-      null,
-      'candidate',
-      'reference',
-    ] as const) {
+    const first = { name: 'original.wav', sha256: 'a'.repeat(64) };
+    const skipped = { name: 'unheard.wav', sha256: 'b'.repeat(64) };
+    for (const input of [
+      { listen: ['reference'], audioAsset: first },
+      { listen: ['candidate'] },
+      { listen: ['reference'], audioAsset: { ...first, name: 'renamed.wav' } },
+      { listen: ['candidate'] },
+      { listen: ['reference'], audioAsset: skipped },
+    ]) {
       const command = {
         type: 'agent.message.send',
         projectId,
         sessionId: chat.session.sessionId,
         requestId: 'send',
         text: 'listen',
-        ...(source ? { listen: [source] } : {}),
+        ...input,
       };
       if (!isAgentCommand(command)) throw new Error('invalid request');
       await service.handle(command, emit);
@@ -146,6 +148,30 @@ it('delivers reference and candidate as native audio through the real CLI on new
       { source: 'candidate', startSeconds: 600 },
     ]);
     expect(events.every(isAgentEvent)).toBe(true);
+    const restored = await service.handle(
+      {
+        type: 'agent.session.open',
+        projectId,
+        sessionId: chat.session.sessionId,
+        requestId: 'reopen',
+      },
+      emit,
+    );
+    if (restored.type !== 'agent.session.opened')
+      throw new Error('open failed');
+    expect(restored.messages.flatMap((m) => m.audioAsset ?? [])).toEqual([
+      first,
+    ]);
+    expect(
+      events.flatMap((e) =>
+        e.type === 'agent.textDelta' && e.audioAsset ? [e.audioAsset] : [],
+      ),
+    ).toEqual([first]);
+    const duplicate = JSON.stringify(fake.requests[4]?.input.at(-1));
+    expect(duplicate).toContain('original.wav');
+    expect(duplicate).toContain(first.sha256);
+    expect(duplicate).not.toContain('renamed.wav');
+    expect(duplicate).not.toContain('input_audio');
     expect(JSON.stringify(events)).not.toContain('UklGR');
     for (const sample of [1, 2]) {
       const last = fake.requests[2 * sample - 1]?.input.at(-1);

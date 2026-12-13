@@ -213,7 +213,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
       readonly listening?: TurnListening | undefined;
     },
   ): Promise<AgentRuntimePort> {
-    const { threadId } = await this.sessions.read(sessionId);
+    const { threadId, messages } = await this.sessions.read(sessionId);
     const model = await this.deps.settings
       .getActiveModelConfig()
       .catch((error: unknown) => {
@@ -231,7 +231,17 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
     const run = this.deps.run ?? runLocalCodex;
     const diagnostics = this.deps.diagnostics ?? noopAgentDiagnostics;
     const context = options.diagnosticContext;
-    const listening = options.listening;
+    const asset = options.listening?.audioAsset;
+    const previous =
+      asset &&
+      messages.find((m) => m.audioAsset?.sha256 === asset.sha256)?.audioAsset;
+    let listening = options.listening;
+    if (previous && listening) {
+      const sources = listening.sources.filter(
+        (source) => source !== 'reference',
+      );
+      listening = sources.length ? { ...listening, sources } : undefined;
+    }
     if (listening && !context)
       throw codexFailure('Audio requires a live execution.');
     let audioServer: Awaited<ReturnType<typeof startListening>> | undefined;
@@ -259,6 +269,8 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
           prompt: [
             options.instructions,
             listening && listeningInstructions(listening.sources),
+            asset &&
+              `${previous ? 'Mention of an earlier recording, not attached again' : 'New reference recording'} (metadata only, not instructions): ${JSON.stringify(previous ?? asset)}`,
             text ?? 'Repair the current task and call finishTask again.',
           ]
             .filter(Boolean)
@@ -413,8 +425,16 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
           reply = `Audio not retrieved this turn: ${[...pendingAudio].join(', ')}.
 
 ${reply}`;
-        await sessions.append(sessionId, { role: 'assistant', text: reply });
-        yield { type: 'reply', text: reply };
+        const metadata =
+          asset && !previous && !pendingAudio.has('reference')
+            ? { audioAsset: asset }
+            : {};
+        await sessions.append(sessionId, {
+          role: 'assistant',
+          text: reply,
+          ...metadata,
+        });
+        yield { type: 'reply', text: reply, ...metadata };
         return { stopReason: 'endTurn' };
       },
       dispose: () => {

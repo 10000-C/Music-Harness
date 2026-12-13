@@ -10,6 +10,7 @@ import {
   type ListeningRequest,
 } from '@agent-music/contracts';
 import type {
+  AudioAsset,
   AgentCommand,
   AgentEvent,
   AgentExecutionId,
@@ -20,6 +21,7 @@ import type {
 type Reply = Extract<AgentCommand, { type: 'agent.audio.reply' }>;
 type Send = Extract<AgentCommand, { type: 'agent.message.send' }>;
 export interface TurnListening {
+  readonly audioAsset?: AudioAsset;
   sources: readonly ListeningSource[];
   read(
     executionId: AgentExecutionId,
@@ -42,6 +44,7 @@ export class ListeningRequests {
     if (!command.listen?.length) return undefined;
     return {
       sources: command.listen,
+      ...(command.audioAsset ? { audioAsset: command.audioAsset } : {}),
       read: async (executionId, request, signal) => {
         const clipId = randomUUID();
         const { projectId, sessionId } = command;
