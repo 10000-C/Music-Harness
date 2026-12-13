@@ -17,6 +17,11 @@ import type {
   AgentRuntimePort,
 } from '../workflow/index.js';
 import type { RuntimeEvent } from '../workflow/agent-workflow.js';
+import {
+  startListening,
+  listeningInstructions,
+  type TurnListening,
+} from './listening.js';
 import { AGENT_SYSTEM_PROMPT } from './agent-system-prompt.js';
 import {
   codexFailure,
@@ -53,7 +58,7 @@ const message = z.object({
 const mcpItem = z.object({
   type: z.literal('mcp_tool_call'),
   id: z.string(),
-  server: z.literal('music'),
+  server: z.enum(['music', 'listening']),
   tool: z.string(),
   arguments: z.unknown(),
   status: z.string(),
@@ -204,6 +209,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
       readonly instructions: string;
       readonly repairMode: boolean;
       readonly diagnosticContext?: DiagnosticExecution;
+      readonly listening?: TurnListening | undefined;
     },
   ): Promise<AgentRuntimePort> {
     const { threadId } = await this.sessions.read(sessionId);
@@ -224,12 +230,23 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
     const run = this.deps.run ?? runLocalCodex;
     const diagnostics = this.deps.diagnostics ?? noopAgentDiagnostics;
     const context = options.diagnosticContext;
+    const listening = options.listening;
+    if (listening && !context)
+      throw codexFailure('Audio requires a live execution.');
+    let audioServer: Awaited<ReturnType<typeof startListening>> | undefined;
     return {
       async *stream(
         text,
         signal,
       ): AsyncGenerator<RuntimeEvent, { stopReason: string }, undefined> {
+        if (listening && context)
+          audioServer = await startListening(
+            listening,
+            context.executionId,
+            signal,
+          );
         const turn: CodexTurn = {
+          audioServer,
           home,
           cwd: join(home, 'workspaces', sessionId),
           threadId,
@@ -240,6 +257,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
           // Resume retains the original developer instructions. Task and repair context change each turn.
           prompt: [
             options.instructions,
+            listening && listeningInstructions(listening.sources),
             text ?? 'Repair the current task and call finishTask again.',
           ]
             .filter(Boolean)
@@ -247,6 +265,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
         };
         let started = false;
         let completed = false;
+        const pendingAudio = new Set(listening?.sources);
         let reply: string | undefined;
         for await (const raw of run(turn, signal)) {
           const event = eventSchema.parse(raw);
@@ -320,6 +339,43 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                 });
               continue;
             }
+            if (tool.data.server === 'listening') {
+              const success =
+                status === 'completed' &&
+                result?.content.some(
+                  (block) =>
+                    z.object({ type: z.literal('audio') }).safeParse(block)
+                      .success,
+                );
+              if (success)
+                pendingAudio.delete(
+                  name === 'listenReference' ? 'reference' : 'candidate',
+                );
+              if (context)
+                diagnostics.record({
+                  type: 'tool.call.ended',
+                  context,
+                  toolUseId: id,
+                  toolName: name,
+                  status: success ? 'success' : 'error',
+                  result: { audioReturned: Boolean(success) },
+                });
+              yield { ...activity, status: success ? 'succeeded' : 'failed' };
+              if (
+                result?.content.some(
+                  (block) =>
+                    z
+                      .object({
+                        text: z.string().includes('audio content omitted'),
+                      })
+                      .safeParse(block).success,
+                )
+              )
+                throw codexFailure(
+                  'Codex could not deliver audio. Select GPT-6.3 Astra with audio support.',
+                );
+              continue;
+            }
             const success = status === 'completed' && result != null;
             if (context)
               diagnostics.record({
@@ -337,11 +393,18 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
         if (signal.aborted) return { stopReason: 'cancelled' };
         if (!started || !completed || !reply?.trim())
           throw codexFailure('Codex ended without a final response.');
+        if (pendingAudio.size)
+          reply = `Audio not retrieved this turn: ${[...pendingAudio].join(', ')}.
+
+${reply}`;
         await sessions.append(sessionId, { role: 'assistant', text: reply });
         yield { type: 'reply', text: reply };
         return { stopReason: 'endTurn' };
       },
-      dispose: () => Promise.resolve(),
+      dispose: () => {
+        audioServer?.close();
+        return Promise.resolve();
+      },
     };
   }
 }

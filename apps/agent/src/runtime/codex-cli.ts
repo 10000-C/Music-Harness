@@ -21,6 +21,7 @@ export interface CodexTurn {
   readonly repairMode: boolean;
   readonly instructions: string;
   readonly prompt: string;
+  readonly audioServer?: { endpoint: string; token: string } | undefined;
 }
 
 // Resolve the pinned package from both the Node service and the Electron bundle.
@@ -136,6 +137,13 @@ const command = (turn: CodexTurn, originalAccount: boolean): string[] => {
     '-c',
     'mcp_servers.music.required=true',
   ];
+  if (turn.audioServer) {
+    args.push(
+      '-c',
+      `mcp_servers.listening={url=${JSON.stringify(turn.audioServer.endpoint)},bearer_token_env_var="MUSIC_AUDIO_TOKEN",default_tools_approval_mode="approve",required=true,tool_timeout_sec=100}`,
+    );
+    if (!turn.model) args.push('-m', 'gpt-6.3-astra');
+  }
   if (turn.repairMode)
     args.push(
       '-c',
@@ -175,6 +183,7 @@ export async function* runLocalCodex(
 ): AsyncGenerator {
   const env = codexEnvironment(turn.home);
   env.MUSIC_MCP_TOKEN = turn.mcp.instanceToken;
+  if (turn.audioServer) env.MUSIC_AUDIO_TOKEN = turn.audioServer.token;
   if (turn.model && 'apiKey' in turn.model)
     env.MUSIC_API_KEY = turn.model.apiKey;
   await Promise.all(

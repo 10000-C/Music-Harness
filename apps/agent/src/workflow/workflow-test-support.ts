@@ -18,6 +18,7 @@ type ModelTurn =
         readonly arguments: Readonly<Record<string, unknown>>;
       };
     }
+  | { readonly code: string }
   | { readonly text: string };
 
 const functionTool = z.object({
@@ -34,7 +35,7 @@ const responsesRequest = z.object({
   stream: z.literal(true),
   input: z.array(z.unknown()),
   instructions: z.string().optional(),
-  tools: z.array(z.unknown()),
+  tools: z.array(z.unknown()).default([]),
 });
 
 // Echo the function address advertised by this CLI, not just the MCP tool name.
@@ -88,7 +89,17 @@ export const startFakeResponses = async (
         if (turn === undefined) throw new Error('Unexpected model call');
         const id = String(index);
         let item;
-        if ('toolCall' in turn) {
+        if ('code' in turn) {
+          item = {
+            type: 'custom_tool_call',
+            namespace: 'functions',
+            name: 'exec',
+            id: `ctc_${id}`,
+            call_id: `call_${id}`,
+            input: turn.code,
+            status: 'completed',
+          };
+        } else if ('toolCall' in turn) {
           const { name, arguments: args } = turn.toolCall;
           const address = musicFunctions(body.tools).get(name);
           if (address === undefined)
