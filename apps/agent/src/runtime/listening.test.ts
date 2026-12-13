@@ -41,17 +41,21 @@ it('rejects paths, unknown sources, duplicate grants and oversized clip duration
     executionId: randomUUID(),
     clipId: randomUUID(),
   };
-  expect(
-    isAgentCommand({
-      ...reply,
-      clip: {
-        ok: true,
-        seconds: 61,
-        wav: 'UklGR' + 'A'.repeat(59),
-        more: true,
-      },
-    }),
-  ).toBe(false);
+  const clip = {
+    ok: true,
+    seconds: 1,
+    mp3: '//uw' + 'A'.repeat(60),
+    more: true,
+  };
+  expect(isAgentCommand({ ...reply, clip })).toBe(true);
+  for (const bad of [
+    { seconds: 61 },
+    { mp3: 'UklGR' + 'A'.repeat(59) },
+    { mp3: '//uw' + 'A'.repeat(2_000_000) },
+    { mp3: '//uw' + '?'.repeat(60) },
+  ]) {
+    expect(isAgentCommand({ ...reply, clip: { ...clip, ...bad } })).toBe(false);
+  }
   expect(
     isAgentCommand({ ...reply, clip: { ok: false, message: 'No candidate' } }),
   ).toBe(true);

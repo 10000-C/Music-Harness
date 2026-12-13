@@ -17,7 +17,10 @@ import type {
   AgentRuntimeFactoryPort,
   AgentRuntimePort,
 } from '../workflow/index.js';
-import type { RuntimeEvent } from '../workflow/agent-workflow.js';
+import {
+  AgentWorkflowError,
+  type RuntimeEvent,
+} from '../workflow/agent-workflow.js';
 import {
   startListening,
   listeningInstructions,
@@ -38,6 +41,45 @@ interface CodexDependencies {
   readonly descriptors: { read(): Promise<McpRuntimeDescriptor> };
   readonly diagnostics?: AgentDiagnostics;
   readonly run?: CodexRunner;
+}
+
+// CLI failures can include provider URLs and HTML. Only expose fixed messages.
+export function codexTurnFailure(error: unknown) {
+  const failure = z
+    .object({
+      message: z.string(),
+      code: z.string().optional(),
+      status: z.number().optional(),
+    })
+    .safeParse(error);
+  const message = failure.data?.message ?? '';
+  if (
+    failure.data?.code === 'audio_too_large' ||
+    /audio_too_large|audio (?:input |file |recording )?(?:is too large|exceeds (?:the )?(?:maximum|size|duration))|combined decoded audio exceeds|please shorten the recordings or send fewer recordings together/iu.test(
+      message,
+    )
+  )
+    return new AgentWorkflowError(
+      'AUDIO_TOO_LARGE',
+      'The provider rejected the audio size or duration (audio_too_large). Start a new chat with fewer or shorter clips. Earlier recordings can count toward the limit.',
+    );
+  if (
+    failure.data?.status === 413 ||
+    /(?:status|http(?:\/\d(?:\.\d)?)?)\s*:?\s*413\b|\b413\s+(?:payload|request entity|content) too large/iu.test(
+      message,
+    )
+  )
+    return new AgentWorkflowError(
+      'REQUEST_TOO_LARGE',
+      'The API gateway rejected the request (HTTP 413). Start a new chat with a smaller request or ask your provider to check its request size limit.',
+    );
+  if (/audio input is not supported by this model/iu.test(message))
+    return codexFailure(
+      'The provider rejected audio input. This chat may include earlier recordings. Use an audio-capable provider or start a new text-only chat.',
+    );
+  return codexFailure(
+    'Codex could not complete this turn. Check authentication, model and Responses API endpoint.',
+  );
 }
 
 const eventSchema = z.object({
@@ -303,21 +345,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                 threadId: event.thread_id,
               });
           } else if (event.type === 'turn.failed') {
-            const failure = z
-              .object({ message: z.string() })
-              .safeParse(event.error);
-            if (
-              failure.success &&
-              /audio input is not supported by this model/iu.test(
-                failure.data.message,
-              )
-            )
-              throw codexFailure(
-                'The provider rejected audio input. This chat may include earlier recordings. Use an audio-capable provider or start a new text-only chat.',
-              );
-            throw codexFailure(
-              'Codex could not complete this turn. Check authentication, model and Responses API endpoint.',
-            );
+            throw codexTurnFailure(event.error);
           } else if (event.type === 'turn.completed') {
             completed = true;
             const u = event.usage;

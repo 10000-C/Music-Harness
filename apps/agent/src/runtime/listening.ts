@@ -178,7 +178,7 @@ export async function startListening(
               : `${String(request.startSeconds ?? 0)}s`;
           return {
             content: [
-              { type: 'audio', data: clip.wav, mimeType: 'audio/wav' },
+              { type: 'audio', data: clip.mp3, mimeType: 'audio/mpeg' },
               {
                 type: 'text',
                 text: `${request.source} at ${range}, duration ${String(clip.seconds)}s. ${clip.more ? 'More audio available.' : 'End of recording.'}`,

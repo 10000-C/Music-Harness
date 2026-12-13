@@ -112,6 +112,8 @@ export interface StartAgentExecutionInput {
 type AgentWorkflowErrorCode =
   | 'AGENT_EXECUTION_BUSY'
   | 'AGENT_EXECUTION_FAILED'
+  | 'REQUEST_TOO_LARGE'
+  | 'AUDIO_TOO_LARGE'
   | 'TASK_NOT_FINISHED'
   | 'OPERATION_NOT_FINISHED'
   | 'TASK_BOOTSTRAP_INVALID'

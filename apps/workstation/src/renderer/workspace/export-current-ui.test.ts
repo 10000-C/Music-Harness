@@ -6,7 +6,7 @@ import { ExportCurrentView } from './export-current.js';
 (globalThis as unknown as { React: typeof React }).React = React;
 
 describe('ExportCurrentView presentation', () => {
-  it('displays only MIDI and WAV formats, excluding ABC', () => {
+  it('offers a named ABC score beside MIDI and WAV', () => {
     const html = renderToStaticMarkup(
       createElement(ExportCurrentView, {
         projectName: 'My Project',
@@ -20,7 +20,9 @@ describe('ExportCurrentView presentation', () => {
 
     expect(html).toContain('Standard MIDI');
     expect(html).toContain('Full mix WAV');
-    expect(html).not.toContain('Canonical ABC');
+    expect(html).toContain('ABC score');
+    expect(html).toContain('Suggested: My Project.abc');
+    expect(html.match(/Choose destination/gu)).toHaveLength(3);
   });
 
   it('shows WAV progress and a cancel button, then the actual failure message', () => {

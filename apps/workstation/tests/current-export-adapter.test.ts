@@ -63,6 +63,36 @@ const createAdapter = (
 };
 
 describe('Current export adapter', () => {
+  it('writes the exact Current ABC as UTF-8 without rendering audio', async () => {
+    const score =
+      'X:1\nT:夜曲\nM:4/4\nL:1/4\nQ:1/4=83\nK:C\nV:track.keys\n[V:track.keys] [CEG]2 z2 |\n';
+    const wavRenderer = createWavRenderer();
+    const { adapter, writes } = createAdapter({
+      wavRenderer,
+      preparation: {
+        ok: true,
+        result: { ...prepared.result, canonicalAbc: score },
+      },
+    });
+    const bytes = new TextEncoder().encode(score);
+    expect(await adapter.exportCurrent('abc', 'song.abc')).toEqual({
+      ok: true,
+      path: 'song.abc',
+      format: 'abc',
+      currentRevision: 'current-42',
+      bytesWritten: bytes.byteLength,
+    });
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      type: 'export.writeFile',
+      format: 'abc',
+      projectId,
+      currentRevision: 'current-42',
+      bytes,
+    });
+    expect(wavRenderer.render).not.toHaveBeenCalled();
+  });
+
   it('prepares a fresh Current snapshot and writes MIDI bytes with revision identity', async () => {
     const { adapter, writes } = createAdapter();
     await expect(

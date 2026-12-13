@@ -1395,12 +1395,6 @@ const LiveProjectWorkspace = () => {
 
   const startExport = useCallback(
     async (format: ExportCurrentFormat) => {
-      if (format === 'abc') {
-        setMessage(
-          'Canonical ABC is an internal format and cannot be exported.',
-        );
-        return;
-      }
       const path = selectedExportPaths[format];
       if (path === undefined) {
         setMessage('Choose an export destination first.');

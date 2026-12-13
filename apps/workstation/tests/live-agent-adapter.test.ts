@@ -1,3 +1,7 @@
+import {
+  encodeListeningMp3,
+  type ListeningPcm,
+} from '../src/renderer/core-client/listening-mp3.js';
 import { prepareListening } from '../src/renderer/core-client/listening.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
@@ -958,15 +962,26 @@ it('shares one decode across excerpts, releases at the end and can replay the or
     },
   );
   vi.stubGlobal(
+    'Worker',
+    class {
+      onmessage?: (event: { data: Blob }) => void;
+      postMessage(pcm: ListeningPcm) {
+        this.onmessage?.({ data: encodeListeningMp3(pcm) });
+      }
+      terminate() {}
+    },
+  );
+  vi.stubGlobal(
     'FileReader',
     class {
       result = '';
-      onload?: () => void;
+      onloadend?: () => void;
+      abort() {}
       readAsDataURL(blob: Blob) {
         void blob.arrayBuffer().then((bytes) => {
           this.result =
-            'data:audio/wav;base64,' + Buffer.from(bytes).toString('base64');
-          this.onload?.();
+            `data:${blob.type};base64,` + Buffer.from(bytes).toString('base64');
+          this.onloadend?.();
         });
       }
     },

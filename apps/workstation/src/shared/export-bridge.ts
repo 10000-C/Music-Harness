@@ -6,7 +6,16 @@ import {
 import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
-export type DesktopExportFormat = 'midi' | 'wav';
+const extensions = {
+  abc: ['.abc'],
+  midi: ['.mid', '.midi'],
+  wav: ['.wav'],
+} as const;
+export type DesktopExportFormat = keyof typeof extensions;
+export const isDesktopExportFormat = (
+  value: unknown,
+): value is DesktopExportFormat =>
+  typeof value === 'string' && Object.hasOwn(extensions, value);
 
 export type ExportPreparationResult =
   | Readonly<{ ok: true; result: PreparedCurrentExport }>
@@ -90,7 +99,7 @@ export const isExportFileWriteCommand = (
     return false;
   if (value.type === 'export.writeFile')
     return (
-      (value.format === 'midi' || value.format === 'wav') &&
+      isDesktopExportFormat(value.format) &&
       isByteArray(value.bytes) &&
       value.bytes.byteLength > 0
     );
@@ -133,7 +142,7 @@ export const isExportFileWriteResult = (
 
 export const expectedExportExtension = (
   format: DesktopExportFormat,
-): readonly string[] => (format === 'midi' ? ['.mid', '.midi'] : ['.wav']);
+): readonly string[] => extensions[format];
 
 export const hasExpectedExportExtension = (
   path: string,

@@ -1,3 +1,4 @@
+import type { ListeningPcm } from './listening-mp3.js';
 import { secondsAtTick } from '../opendaw-runtime/playback-time.js';
 import type {
   AgentEvent,
@@ -12,7 +13,7 @@ import type { DesktopBridge } from '../../shared/desktop-bridge.js';
 import {
   WAV_FRAME_BYTES,
   WAV_RATE,
-  wavHeader,
+  WAV_HEADER_BYTES,
 } from '../../shared/wav-format.js';
 import {
   createStudioWavRenderer,
@@ -33,34 +34,67 @@ const unavailable = (message: string): ListeningClip => ({
 });
 
 async function clip(
-  wav: Blob,
-  seconds: number,
+  pcm: ListeningPcm,
   more: boolean,
+  signal: AbortSignal,
 ): Promise<ListeningClip> {
+  const seconds = pcm.samples.length / pcm.channels / pcm.sampleRate;
   if (seconds < 0.025)
     return unavailable(
       'No audio at this position. Try an earlier startSeconds.',
     );
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result !== 'string') {
-        reject(new Error('Missing audio bytes.'));
-        return;
-      }
-      resolve({
-        ok: true,
-        wav: result.slice(result.indexOf(',') + 1),
-        seconds,
-        more,
+  signal.throwIfAborted();
+  const worker = new Worker(
+    new URL('./listening-mp3.worker.ts', import.meta.url),
+    { type: 'module' },
+  );
+  const reader = new FileReader();
+  const listeners = new AbortController();
+  try {
+    return await new Promise<ListeningClip>((resolve, reject) => {
+      const fail = () => {
+        reject(new Error('Could not encode listening audio.'));
+      };
+      signal.addEventListener('abort', abort, {
+        once: true,
+        signal: listeners.signal,
       });
-    };
-    reader.onerror = () => {
-      reject(new Error('Cannot encode audio.'));
-    };
-    reader.readAsDataURL(wav);
-  });
+      function abort() {
+        reject(new DOMException('Listening cancelled', 'AbortError'));
+      }
+      reader.onloadend = () => {
+        const url = reader.result;
+        if (
+          typeof url !== 'string' ||
+          !url.startsWith('data:audio/mpeg;base64,')
+        ) {
+          fail();
+          return;
+        }
+        resolve({
+          ok: true,
+          mp3: url.slice(url.indexOf(',') + 1),
+          seconds,
+          more,
+        });
+      };
+      worker.onerror = fail;
+      worker.onmessageerror = fail;
+      worker.onmessage = ({ data }: MessageEvent<Blob>) => {
+        reader.readAsDataURL(data);
+      };
+      worker.postMessage(pcm, [pcm.samples.buffer]);
+    });
+  } catch {
+    signal.throwIfAborted();
+    return unavailable(
+      'Could not encode this listening clip as MP3. Try a shorter excerpt.',
+    );
+  } finally {
+    listeners.abort();
+    worker.terminate();
+    reader.abort();
+  }
 }
 
 async function referenceClip(
@@ -69,6 +103,7 @@ async function referenceClip(
     startSeconds = 0,
     durationSeconds = secondsPerClip,
   }: Extract<ListeningRequest, { source: 'reference' }>,
+  signal: AbortSignal,
 ) {
   const { sampleRate, numberOfChannels } = audio;
   const start = Math.round(startSeconds * sampleRate);
@@ -85,9 +120,13 @@ async function referenceClip(
       audio.getChannelData(channel).subarray(start, start + length),
   });
   return clip(
-    new Blob([wav]),
-    length / sampleRate,
+    {
+      samples: new Int16Array(wav.buffer, WAV_HEADER_BYTES),
+      channels: numberOfChannels === 1 ? 1 : 2,
+      sampleRate,
+    },
     start + length < audio.length,
+    signal,
   );
 }
 
@@ -192,9 +231,13 @@ export async function projectClip(
   if (length <= 0) return unavailable(`Past the end of ${label}.`);
   const pcm = new Blob(parts).slice(0, length * WAV_FRAME_BYTES);
   return clip(
-    new Blob([wavHeader(length).slice(), pcm]),
-    length / WAV_RATE,
+    {
+      samples: new Int16Array(await pcm.arrayBuffer()),
+      sampleRate: WAV_RATE,
+      channels: 2,
+    },
     frames > end,
+    signal,
   );
 }
 
@@ -224,7 +267,7 @@ export function prepareListening(
         if (decoded === loading) decoded = undefined;
         return unavailable('Use a mono or stereo recording up to 20 minutes.');
       }
-      const result = await referenceClip(audio, request);
+      const result = await referenceClip(audio, request, signal);
       // A long arranging turn can continue for minutes after the final excerpt.
       if (decoded === loading && (!result.ok || !result.more))
         decoded = undefined;
