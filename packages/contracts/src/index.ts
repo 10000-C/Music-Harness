@@ -1,4 +1,6 @@
 export {
+  isAudioAsset,
+  isListeningRequest,
   isAgentCommand,
   isAgentCommandResult,
   isAgentEvent,
@@ -20,6 +22,11 @@ export {
 } from './domain.js';
 
 export type {
+  AudioAsset,
+  ListeningRequest,
+  ProjectListenRequest,
+  ListeningSource,
+  ListeningClip,
   AgentCommand,
   AgentCommandResult,
   AgentConversationMessage,

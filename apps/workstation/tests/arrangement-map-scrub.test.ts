@@ -1,3 +1,5 @@
+import { zoomAt } from '../src/renderer/workspace/timeline/use-arrangement-viewport.js';
+import { visibleClips } from '../src/renderer/workspace/timeline/visible-clips.js';
 import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,4 +100,66 @@ describe('ArrangementMap timeline scrubbing', () => {
     expect(html).not.toContain('role="slider"');
     expect(html).not.toContain('arrangement-map__playhead-handle');
   });
+});
+
+it('packs staccato runs at song scale without moving notes or swallowing long rests', () => {
+  const clips = Array.from({ length: 80 }, (_, i) => {
+    const tick = i * 48 + (i < 40 ? 0 : 3840);
+    const startTick = tick as Tick;
+    const endTick = (tick + 24) as Tick;
+    return {
+      startTick,
+      endTick,
+      label: 'Keys',
+      density: 1 / 16,
+      noteMarkers: [{ startTick, endTick, pitch: 60, velocity: 100 }],
+    };
+  });
+  const overview = visibleClips(clips, {
+    startTick: 0 as Tick,
+    endTick: 7680 as Tick,
+  });
+  expect(
+    overview.map((c) => [c.startTick, c.endTick, c.noteMarkers.length]),
+  ).toEqual([
+    [0, 1896, 40],
+    [5760, 7656, 40],
+  ]);
+  expect(overview.flatMap((c) => c.noteMarkers)).toEqual(
+    clips.flatMap((c) => c.noteMarkers),
+  );
+  const zoomed = visibleClips(clips, {
+    startTick: 12 as Tick,
+    endTick: 64 as Tick,
+  });
+  expect(
+    zoomed.map((c) => [c.startTick, c.endTick, c.noteMarkers.length]),
+  ).toEqual([
+    [12, 24, 1],
+    [48, 64, 1],
+  ]);
+});
+
+it('anchors zoom to the cursor, clamps at the edges and seeks using the visible window', () => {
+  const total = 7680 as Tick;
+  const zoomed = zoomAt(
+    { startTick: 0 as Tick, endTick: total },
+    total,
+    2,
+    0.75,
+  );
+  expect(zoomed).toEqual({ zoom: 2, startTick: 2880 });
+  const end = 6720 as Tick;
+  expect(tickFromTimelinePointer(400, 100, 400, end, zoomed.startTick)).toBe(
+    5760,
+  );
+  expect(tickFromTimelinePointer(10, 100, 400, end, zoomed.startTick)).toBe(
+    2880,
+  );
+  expect(tickFromTimelinePointer(900, 100, 400, end, zoomed.startTick)).toBe(
+    6720,
+  );
+  expect(
+    zoomAt({ startTick: zoomed.startTick, endTick: end }, total, 1, 0),
+  ).toEqual({ zoom: 1, startTick: 0 });
 });

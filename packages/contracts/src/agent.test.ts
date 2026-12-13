@@ -23,6 +23,35 @@ const expectValidEvent = (event: unknown): void => {
 };
 
 describe('Agent command contract', () => {
+  it('only accepts a named SHA-256 with a reference grant, never file paths or audio bytes', () => {
+    const audioAsset = { name: 'lead.wav', sha256: '0'.repeat(64) };
+    const send = {
+      type: 'agent.message.send',
+      requestId: 'send',
+      projectId,
+      sessionId,
+      text: 'listen',
+      listen: ['reference'],
+      audioAsset,
+    };
+    expectValidCommand(send);
+    expectValidEvent({
+      type: 'agent.textDelta',
+      projectId,
+      sessionId,
+      executionId,
+      text: 'done',
+      audioAsset,
+    });
+    expect(isAgentCommand({ ...send, listen: ['candidate'] })).toBe(false);
+    for (const invalid of [
+      { ...audioAsset, name: 'C:/private.wav' },
+      { ...audioAsset, sha256: 'short' },
+      { ...audioAsset, data: 'bytes' },
+    ])
+      expect(isAgentCommand({ ...send, audioAsset: invalid })).toBe(false);
+  });
+
   it('accepts Project session lifecycle commands', () => {
     expectValidCommand({
       type: 'agent.session.list',

@@ -57,3 +57,35 @@ describe('Current playback Timeline projection', () => {
     ).toBeNull();
   });
 });
+
+it('preserves separate chord notes, rests, and clip density when indexing a long track', () => {
+  const score = source.replace('C E G c |', '[CEG] z A B |');
+  const compiled = compileComposition(canonicalizeExternalAbc(score));
+  const view = createCurrentPlaybackViewModel(
+    'r',
+    compiled.timelineViewModel,
+    compiled.playback,
+  );
+  expect(
+    view?.tracks[3]?.clips.map((clip) => [
+      clip.density,
+      clip.noteMarkers.map((n) => [n.pitch, n.startTick, n.endTick]),
+    ]),
+  ).toEqual([
+    [
+      3 / 16,
+      [
+        [60, 0, 960],
+        [64, 0, 960],
+        [67, 0, 960],
+      ],
+    ],
+    [
+      2 / 16,
+      [
+        [69, 1920, 2880],
+        [71, 2880, 3840],
+      ],
+    ],
+  ]);
+});

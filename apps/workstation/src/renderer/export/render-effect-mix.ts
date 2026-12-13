@@ -10,13 +10,16 @@ import { encodeStereoPcm } from './wav-encoder.js';
 export type WritePcm = (bytes: Uint8Array, offset: number) => Promise<void>;
 type Stereo = Pick<Stem, 'left' | 'right'>;
 
-async function createEffectMix({ scoreFrames, stems }: StudioBlock) {
+async function createEffectMix(
+  { scoreFrames, stems }: StudioBlock,
+  maxFrames: number,
+) {
   const tailSeconds = stems.some((stem) =>
     stem.effects.some((e) => !e.bypass && e.id === 'delay@1'),
   )
     ? 30
     : 5;
-  const limit = scoreFrames + (2 + tailSeconds) * WAV_RATE;
+  const limit = Math.min(maxFrames, scoreFrames + (2 + tailSeconds) * WAV_RATE);
   if (limit > MAX_WAV_FRAMES) throw new Error('WAV exceeds RIFF size limit');
   const length = Math.ceil(limit / WAV_CHUNK_FRAMES) * WAV_CHUNK_FRAMES;
   // Chromium requires a destination for the full timeline. Use one silent channel,
@@ -109,6 +112,7 @@ export async function streamMix(
   write: WritePcm,
   signal?: AbortSignal,
   onProgress?: (percent: number) => void,
+  maxFrames = Infinity,
 ) {
   let mix: Awaited<ReturnType<typeof createEffectMix>> | undefined;
   let offset = 0;
@@ -138,10 +142,12 @@ export async function streamMix(
         throw new Error('Missing WAV block');
       if (offset === 0) {
         keep = block.scoreFrames;
-        if (block.stems.length > 1) mix = await createEffectMix(block);
+        if (block.stems.length > 1)
+          mix = await createEffectMix(block, maxFrames);
         total = mix?.limit ?? block.scoreFrames + 2 * WAV_RATE;
       }
       await emit(mix ? await mix.render(offset, block.stems) : main);
+      if (offset >= maxFrames) return Math.min(keep, maxFrames);
     }
     while (mix && offset < mix.limit) {
       signal?.throwIfAborted();

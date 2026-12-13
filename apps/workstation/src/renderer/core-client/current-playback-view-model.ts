@@ -10,6 +10,7 @@ import type {
   KeyTonic,
   MeterDenominator,
   RendererTimelineViewModel,
+  TimelineNoteMarker,
 } from '../b-contracts/index.js';
 
 const keyTonics = new Set<KeyTonic>([
@@ -54,33 +55,37 @@ export const createCurrentPlaybackViewModel = (
       (compilation.soundConfig ?? DEFAULT_SOUND_CONFIG).tracks[trackId]
         .presetId,
     ).instrument;
+    // The compiler emits non-overlapping clips and MIDI notes in score order.
+    let cursor = 0;
+    const notes = midiTrack.notes;
     return {
       trackId,
       label,
-      clips: coreTrack.clips.map((clip) => ({
-        ...clip,
-        label,
-        density: Math.min(
-          1,
-          midiTrack.notes.filter(
-            (note) =>
-              note.startTick >= clip.startTick && note.startTick < clip.endTick,
-          ).length / 16,
-        ),
-        noteMarkers: midiTrack.notes
-          .filter(
-            (note) =>
-              note.startTick >= clip.startTick &&
-              note.startTick + note.durationTick <= clip.endTick,
-          )
-          .map((note) => ({
-            startTick: note.startTick,
-            endTick: (note.startTick +
-              note.durationTick) as typeof note.startTick,
-            pitch: note.pitch,
-            velocity: note.velocity,
-          })),
-      })),
+      clips: coreTrack.clips.map((clip) => {
+        const noteMarkers: TimelineNoteMarker[] = [];
+        let count = 0;
+        while (cursor < notes.length) {
+          const note = notes[cursor];
+          if (!note || note.startTick >= clip.endTick) break;
+          cursor++;
+          if (note.startTick < clip.startTick) continue;
+          count++;
+          const end = note.startTick + note.durationTick;
+          if (end <= clip.endTick)
+            noteMarkers.push({
+              startTick: note.startTick,
+              endTick: end as typeof note.startTick,
+              pitch: note.pitch,
+              velocity: note.velocity,
+            });
+        }
+        return {
+          ...clip,
+          label,
+          density: Math.min(1, count / 16),
+          noteMarkers,
+        };
+      }),
     };
   });
   if (tracks.some((track) => track === null)) return null;

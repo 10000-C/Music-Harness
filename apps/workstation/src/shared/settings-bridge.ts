@@ -5,16 +5,22 @@ const api = z.object({
   model: z.string().trim().min(1),
 });
 const local = api.extend({ engine: z.enum(['ollama', 'lmstudio']) });
+const listening = { candidateListening: z.boolean().optional() };
 const write = z.discriminatedUnion('provider', [
-  z.strictObject({ provider: z.literal('codex') }),
+  z.strictObject({ provider: z.literal('codex'), ...listening }),
   api
-    .extend({ provider: z.enum(['custom', 'openai']), apiKey: z.string() })
+    .extend({
+      provider: z.enum(['custom', 'openai']),
+      apiKey: z.string(),
+      ...listening,
+    })
     .strict(),
-  local.extend({ provider: z.literal('local') }).strict(),
+  local.extend({ provider: z.literal('local'), ...listening }).strict(),
 ]);
 
 // Saved keys never cross back into the renderer. An empty key on write means reuse at the same endpoint.
 const snapshot = z.strictObject({
+  candidateListening: z.boolean(),
   provider: z.enum(['codex', 'custom', 'local']),
   custom: api.strict().optional(),
   local: local.strict().optional(),

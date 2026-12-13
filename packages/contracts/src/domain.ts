@@ -52,7 +52,7 @@ const TRACK_ID_SET: ReadonlySet<string> = new Set(TRACK_IDS);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isTrackIdArray = (value: unknown): value is TrackId[] => {
+export const isTrackIdArray = (value: unknown): value is TrackId[] => {
   if (!Array.isArray(value) || value.length === 0) {
     return false;
   }

@@ -35,13 +35,34 @@ describe('model provider settings', () => {
   });
 
   it('defaults to the private account and saves it without requiring a key', async () => {
-    expect(await readAgentSettings()).toEqual({ provider: 'codex' });
+    expect(await readAgentSettings()).toEqual({
+      provider: 'codex',
+      candidateListening: true,
+    });
     expect(await writeAgentSettings({ provider: 'codex' })).toEqual({
       ok: true,
     });
     expect(
       await new AgentSettingsStore(path).getActiveModelConfig(),
     ).toBeUndefined();
+  });
+
+  it('remembers a Candidate listening opt-out across provider changes until explicitly enabled again', async () => {
+    expect(
+      await writeAgentSettings({ ...custom, candidateListening: false }),
+    ).toEqual({ ok: true });
+    expect(await writeAgentSettings(local)).toEqual({ ok: true });
+    expect(await readAgentSettings()).toMatchObject({
+      provider: 'local',
+      candidateListening: false,
+    });
+    expect(
+      await writeAgentSettings({ provider: 'codex', candidateListening: true }),
+    ).toEqual({ ok: true });
+    expect(await readAgentSettings()).toMatchObject({
+      provider: 'codex',
+      candidateListening: true,
+    });
   });
 
   it('keeps both profiles across switches and only exposes the selected credentials to the runtime', async () => {
@@ -58,6 +79,7 @@ describe('model provider settings', () => {
     });
     expect(await store.getActiveModelConfig()).toBeUndefined();
     expect(await readAgentSettings()).toEqual({
+      candidateListening: true,
       provider: 'codex',
       custom: { baseUrl: custom.baseUrl, model: 'model-a' },
       local: { engine: 'ollama', baseUrl: local.baseUrl, model: 'local-a' },
@@ -110,6 +132,7 @@ describe('model provider settings', () => {
     };
     await writeFile(path, JSON.stringify(original));
     expect(await readAgentSettings()).toEqual({
+      candidateListening: true,
       provider: 'custom',
       custom: { model: 'b', baseUrl: custom.baseUrl },
     });

@@ -1,4 +1,10 @@
 // The SDK's Transport.sessionId declaration conflicts with exactOptionalPropertyTypes.
+export declare function serveStateless(
+  server: import('@modelcontextprotocol/sdk/server/mcp.js').McpServer,
+  request: import('node:http').IncomingMessage,
+  response: import('node:http').ServerResponse,
+): Promise<void>;
+
 export declare class StreamableHTTPClientTransport {
   public constructor(url: URL, options: { readonly requestInit: RequestInit });
   public terminateSession(): Promise<void>;

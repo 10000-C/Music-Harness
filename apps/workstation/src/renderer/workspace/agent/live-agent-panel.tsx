@@ -8,7 +8,11 @@ import { StopIcon } from '@phosphor-icons/react/Stop';
 import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 
+import type { AudioSelection } from '../../core-client/audio-assets.js';
+import { useAudioDraft } from './audio-draft.js';
+
 const toolLabels: Readonly<Record<string, string>> = {
+  listen: 'Listen to audio',
   searchSkills: 'Find arranging skills',
   getSkill: 'Read arranging workflow',
   getSkillReference: 'Read style guide',
@@ -52,7 +56,10 @@ interface LiveAgentPanelProps {
   readonly projectOpen: boolean;
   readonly savingSound?: boolean;
   readonly onPromptChange: (value: string) => void;
-  readonly onSendMessage: () => void;
+  readonly onSendMessage: (
+    selection: AudioSelection,
+    queued: () => void,
+  ) => void;
   readonly onCancel: () => void;
   readonly onCreateSession: () => void;
   readonly onSelectSession: (sessionId: AgentSessionId) => void;
@@ -74,6 +81,20 @@ export const LiveAgentPanel = ({
   const progressBodyRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
   const messages = state?.messages ?? [];
+  const audio = useAudioDraft(messages);
+  const canSend =
+    projectOpen &&
+    !savingSound &&
+    !isExecuting &&
+    !audio.blocked &&
+    Boolean(
+      prompt.trim().length ||
+      audio.selection.upload !== undefined ||
+      audio.selection.mentions.length,
+    );
+  const send = () => {
+    if (canSend) onSendMessage(audio.selection, audio.queued);
+  };
   const streamingText = state?.streamingText ?? '';
   const error = state?.error ?? null;
   const activeSession = state?.activeSession ?? null;
@@ -83,8 +104,7 @@ export const LiveAgentPanel = ({
   const executionStartedAt = state?.executionStartedAt ?? null;
   const lastActivityAt = state?.lastActivityAt ?? null;
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const visibleSteps =
-    activityHistory.length > 0 ? activityHistory : activity;
+  const visibleSteps = activityHistory.length > 0 ? activityHistory : activity;
   const usingTools = visibleSteps.some((call) => call.status === 'running');
   const completedSteps = visibleSteps.filter(
     (call) => call.status === 'succeeded',
@@ -322,7 +342,15 @@ export const LiveAgentPanel = ({
           </section>
         )}
       </div>
-      <div className="agent-composer">
+      <div
+        className="agent-composer"
+        onDrop={projectOpen ? audio.drop : undefined}
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes('Files'))
+            event.preventDefault();
+        }}
+      >
+        {projectOpen && audio.controls}
         <label htmlFor={composerId} className="sr-only">
           Message Music Harness
         </label>
@@ -348,7 +376,7 @@ export const LiveAgentPanel = ({
               (event.metaKey || event.ctrlKey)
             ) {
               event.preventDefault();
-              if (projectOpen && !savingSound && !isExecuting) onSendMessage();
+              send();
             }
           }}
         />
@@ -365,13 +393,13 @@ export const LiveAgentPanel = ({
           <button
             type="button"
             aria-label="Send musical request"
-            disabled={!projectOpen || savingSound || prompt.trim().length === 0}
+            disabled={!canSend}
             title={
               savingSound
                 ? 'Waiting for sound changes to finish saving'
                 : undefined
             }
-            onClick={onSendMessage}
+            onClick={send}
           >
             <PaperPlaneTiltIcon size={16} weight="fill" />
           </button>

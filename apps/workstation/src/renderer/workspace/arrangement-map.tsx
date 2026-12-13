@@ -1,11 +1,13 @@
+import { useArrangementViewport } from './timeline/use-arrangement-viewport.js';
 import {
   getSoundPreset,
   slotNumber,
   type SoundConfig,
 } from '@agent-music/contracts';
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import type {
   RendererTimelineViewModel,
+  TimelineTrackViewModel,
   Tick,
   TrackId,
 } from '../b-contracts/index.js';
@@ -14,6 +16,7 @@ import {
   ticksPerBar,
   timelineBarCount,
 } from './timeline/timeline-labels.js';
+import { visibleClips } from './timeline/visible-clips.js';
 import { ClipMusicPreview } from './timeline/clip-music-preview.js';
 import { trackPresentation } from './timeline/track-palette.js';
 
@@ -43,10 +46,11 @@ export const tickFromTimelinePointer = (
   rectLeft: number,
   rectWidth: number,
   totalTicks: Tick,
+  startTick = 0,
 ): Tick => {
-  if (rectWidth <= 0 || totalTicks <= 0) return 0 as Tick;
+  if (rectWidth <= 0 || totalTicks <= startTick) return startTick as Tick;
   const ratio = Math.min(1, Math.max(0, (clientX - rectLeft) / rectWidth));
-  return Math.round(ratio * totalTicks) as Tick;
+  return Math.round(startTick + ratio * (totalTicks - startTick)) as Tick;
 };
 
 /** Formats a tick position as a musical "Bar X · Beat Y" readout. */
@@ -72,6 +76,69 @@ const timelineLeftExpression = (ratio: number): string =>
     ? 'var(--arrangement-header-width, 192px)'
     : `calc(var(--arrangement-header-width, 192px) + (100% - var(--arrangement-header-width, 192px) - var(--arrangement-right-pad, 16px)) * ${String(ratio)})`;
 
+const TrackClips = memo(function TrackClips({
+  track,
+  startTick,
+  endTick,
+  reviewMode,
+  instrument,
+  presetLabel,
+}: {
+  track: TimelineTrackViewModel;
+  startTick: Tick;
+  endTick: Tick;
+  reviewMode: boolean;
+  instrument: string | undefined;
+  presetLabel: string | undefined;
+}) {
+  const span = endTick - startTick;
+  const presentation = trackPresentation[track.trackId];
+  const name = instrument ?? presentation.label;
+  const number = slotNumber(track.trackId);
+  const identity = `Track ${number} · ${name}`;
+  const hasPreset = presetLabel !== undefined;
+  return visibleClips(track.clips, { startTick, endTick }).map(
+    (clip, index) => {
+      const isCandidate =
+        reviewMode && clip.label.toLowerCase().includes('candidate');
+      return (
+        <span
+          className="arrangement-map__clip"
+          data-density={clip.density > 0.66 ? 'high' : undefined}
+          data-candidate={isCandidate ? 'true' : undefined}
+          key={`${track.trackId}-${String(index)}-${String(clip.startTick)}`}
+          style={
+            {
+              '--track-color': presentation.color,
+              left: percent(((clip.startTick - startTick) / span) * 100),
+              width: percent(((clip.endTick - clip.startTick) / span) * 100),
+            } as React.CSSProperties
+          }
+          title={
+            hasPreset
+              ? `${identity} · ${presetLabel}`
+              : `${name}: ${clip.label}`
+          }
+        >
+          {(clip.endTick - clip.startTick) / span >= 0.09 && (
+            <span className="arrangement-map__clip-header">
+              <span className="arrangement-map__clip-label">
+                {hasPreset ? `${number} · ${name}` : clip.label}
+              </span>
+              {clip.noteMarkers.length > 0 && (
+                <span className="arrangement-map__clip-count">
+                  {clip.noteMarkers.length}
+                </span>
+              )}
+            </span>
+          )}
+          <ClipMusicPreview clip={clip} />
+        </span>
+      );
+    },
+  );
+});
+
 export const ArrangementMap = ({
   sounds,
   timeline,
@@ -87,7 +154,19 @@ export const ArrangementMap = ({
   onToggleSolo,
   onSeek,
 }: ArrangementMapProps) => {
-  const rulerTrackRef = useRef<HTMLDivElement>(null);
+  const barTicks = timeline ? ticksPerBar(timeline) : 1;
+  const {
+    root,
+    ruler,
+    range: { startTick, endTick },
+    span,
+    controls,
+    scroll,
+  } = useArrangementViewport(
+    timeline && timeline.totalTicks > 0 ? timeline.totalTicks : (1 as Tick),
+    barTicks,
+    playbackTick,
+  );
   const scrubbingRef = useRef(false);
   const lastSeekTimeRef = useRef(0);
   const lastSentTickRef = useRef<Tick | null>(null);
@@ -100,16 +179,17 @@ export const ArrangementMap = ({
   const resolveTickFromClientX = useCallback(
     (clientX: number): Tick | null => {
       if (timeline === null || timeline.totalTicks <= 0) return null;
-      const rect = rulerTrackRef.current?.getBoundingClientRect();
+      const rect = ruler.current?.getBoundingClientRect();
       if (rect === undefined || rect.width <= 0) return null;
       return tickFromTimelinePointer(
         clientX,
         rect.left,
         rect.width,
-        timeline.totalTicks,
+        endTick,
+        startTick,
       );
     },
-    [timeline],
+    [timeline, ruler, startTick, endTick],
   );
 
   const emitSeek = useCallback(
@@ -221,17 +301,19 @@ export const ArrangementMap = ({
 
   if (timeline === null) return null;
 
-  const bars = createBarBoundaryLabels(timeline, undefined, 9);
+  const bars = createBarBoundaryLabels(
+    timeline,
+    { startTick, endTick },
+    9,
+  ).filter((mark) => mark.tick >= startTick && mark.tick < endTick);
   const totalBars = timelineBarCount(timeline);
   const displayTick = scrubTick ?? playbackTick;
   const isScrubbing = scrubTick !== null;
-  const playheadRatio =
-    timeline.totalTicks > 0
-      ? Math.min(Math.max(0, displayTick / timeline.totalTicks), 1)
-      : 0;
+  const ratio = (tick: Tick) => (tick - startTick) / span;
+  const playheadRatio = ratio(displayTick);
   const hoverRatio =
-    hoverTick !== null && timeline.totalTicks > 0
-      ? Math.min(Math.max(0, hoverTick / timeline.totalTicks), 1)
+    hoverTick !== null && hoverTick >= startTick && hoverTick <= endTick
+      ? ratio(hoverTick)
       : null;
   const playheadStyleLeft = timelineLeftExpression(playheadRatio);
   const activePositionLabel = barBeatLabelAtTick(
@@ -241,6 +323,7 @@ export const ArrangementMap = ({
 
   return (
     <section
+      ref={root}
       className="arrangement-map"
       data-review-mode={reviewMode || undefined}
       data-live-draft={liveDraftMode || undefined}
@@ -284,11 +367,9 @@ export const ArrangementMap = ({
         )}
       </header>
       <div className="arrangement-map__ruler">
-        <span className="arrangement-map__ruler-label" aria-hidden="true">
-          Tracks
-        </span>
+        {controls}
         <div
-          ref={rulerTrackRef}
+          ref={ruler}
           className="arrangement-map__ruler-track"
           role={canSeek ? 'slider' : undefined}
           tabIndex={canSeek ? 0 : undefined}
@@ -314,16 +395,21 @@ export const ArrangementMap = ({
           onKeyDown={handleRulerKeyDown}
         >
           {bars.map(({ bar, tick }) => (
-            <small
-              key={tick}
-              style={{ left: percent((tick / timeline.totalTicks) * 100) }}
-            >
+            <small key={tick} style={{ left: percent(ratio(tick) * 100) }}>
               {bar}
             </small>
           ))}
         </div>
       </div>
       <div className="arrangement-map__tracks">
+        {bars.map(({ tick }) => (
+          <div
+            key={tick}
+            className="arrangement-map__grid-line"
+            style={{ left: timelineLeftExpression(ratio(tick)) }}
+            aria-hidden="true"
+          />
+        ))}
         {hoverRatio !== null && !isScrubbing && (
           <div
             className="arrangement-map__hover-line"
@@ -333,7 +419,11 @@ export const ArrangementMap = ({
         )}
         <div
           className="arrangement-map__playhead"
-          style={{ left: playheadStyleLeft }}
+          style={{
+            left: playheadStyleLeft,
+            display:
+              playheadRatio < 0 || playheadRatio > 1 ? 'none' : undefined,
+          }}
           aria-hidden="true"
         >
           {canSeek && (
@@ -435,54 +525,20 @@ export const ArrangementMap = ({
                 }}
                 onPointerLeave={handlePointerLeave}
               >
-                {track.clips.map((clip, index) => {
-                  const isCandidate =
-                    reviewMode &&
-                    clip.label.toLowerCase().includes('candidate');
-                  return (
-                    <span
-                      className="arrangement-map__clip"
-                      data-density={clip.density > 0.66 ? 'high' : undefined}
-                      data-candidate={isCandidate ? 'true' : undefined}
-                      key={`${track.trackId}-${String(index)}-${String(clip.startTick)}`}
-                      style={
-                        {
-                          '--track-color': presentation.color,
-                          left: percent(
-                            (clip.startTick / timeline.totalTicks) * 100,
-                          ),
-                          width: percent(
-                            ((clip.endTick - clip.startTick) /
-                              timeline.totalTicks) *
-                              100,
-                          ),
-                        } as React.CSSProperties
-                      }
-                      title={
-                        preset
-                          ? `${identity} · ${preset.label}`
-                          : `${name}: ${clip.label}`
-                      }
-                    >
-                      <span className="arrangement-map__clip-header">
-                        <span className="arrangement-map__clip-label">
-                          {preset ? `${number} · ${name}` : clip.label}
-                        </span>
-                        {clip.noteMarkers.length > 0 && (
-                          <span className="arrangement-map__clip-count">
-                            {clip.noteMarkers.length}
-                          </span>
-                        )}
-                      </span>
-                      <ClipMusicPreview clip={clip} />
-                    </span>
-                  );
-                })}
+                <TrackClips
+                  track={track}
+                  startTick={startTick}
+                  endTick={endTick}
+                  reviewMode={reviewMode}
+                  instrument={preset?.instrument}
+                  presetLabel={preset?.label}
+                />
               </div>
             </article>
           );
         })}
       </div>
+      {scroll}
     </section>
   );
 };

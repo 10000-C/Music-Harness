@@ -1800,16 +1800,52 @@ select {
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.arrangement-map__ruler-label {
+.arrangement-zoom {
   display: flex;
   align-items: center;
-  padding: 0 14px;
-  color: var(--text-faint);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  gap: 4px;
+  padding: 0 10px;
   border-right: 1px solid var(--border-subtle);
+  font: 11px var(--font-mono);
+  color: var(--text-secondary);
+}
+.arrangement-zoom output {
+  min-width: 46px;
+  text-align: center;
+}
+.arrangement-zoom button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  height: 23px;
+  min-width: 23px;
+  padding: 0 4px;
+  font-size: 16px;
+}
+.arrangement-zoom button:last-child {
+  margin-left: auto;
+  font-size: 11px;
+}
+.arrangement-zoom button:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+.arrangement-zoom button:not(:disabled):hover {
+  background: var(--bg-well);
+  color: var(--text-primary);
+}
+.arrangement-scroll {
+  display: block;
+  min-width: 0;
+  width: calc(
+    100% - var(--arrangement-header-width) - var(--arrangement-right-pad)
+  );
+  height: 14px;
+  margin: 3px var(--arrangement-right-pad) 5px var(--arrangement-header-width);
+  cursor: ew-resize;
+  accent-color: var(--accent);
 }
 
 .arrangement-map__ruler-track {
@@ -1892,6 +1928,14 @@ select {
 }
 
 /* Subtle Hover Scrubbing Guide */
+.arrangement-map__grid-line {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.055);
+}
+
 .arrangement-map__hover-line {
   position: absolute;
   z-index: 5;
@@ -2117,12 +2161,6 @@ select {
   position: relative;
   align-self: stretch;
   overflow: hidden;
-  background-image: linear-gradient(
-    to right,
-    rgba(255, 255, 255, 0.04) 1px,
-    transparent 1px
-  );
-  background-size: 12.5% 100%;
   transition: opacity 180ms ease;
 }
 
@@ -3038,6 +3076,116 @@ select {
   background: rgba(9, 10, 13, 0.4);
 }
 
+.audio-draft {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-draft__tools,
+.audio-draft button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.audio-draft button {
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-well);
+  padding: 4px 7px;
+  color: inherit;
+  cursor: pointer;
+}
+.audio-draft button:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+.audio-draft .audio-library-toggle[aria-expanded='true'],
+.audio-mentions button {
+  color: var(--accent-bright);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.audio-library {
+  display: grid;
+  gap: 3px;
+  max-height: 144px;
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.audio-library label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+  padding: 5px 3px;
+  cursor: pointer;
+}
+.audio-library label:hover {
+  color: var(--text-primary);
+}
+.audio-library input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.audio-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 76px;
+  overflow: auto;
+}
+.audio-mentions button {
+  max-width: 100%;
+}
+.audio-mentions svg {
+  flex-shrink: 0;
+}
+.audio-draft code {
+  font-size: 10px;
+  opacity: 0.8;
+}
+.audio-library label span,
+.audio-mentions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audio-draft__preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+.audio-draft__preview span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.audio-draft audio {
+  width: 100%;
+  height: 32px;
+  grid-column: 1 / -1;
+  color-scheme: dark;
+}
+.audio-draft small {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.audio-draft [role='alert'] {
+  color: var(--danger);
+}
+.audio-draft [role='alert'] button {
+  display: inline;
+}
+
 .agent-composer textarea {
   display: block;
   width: 100%;
@@ -3069,7 +3217,7 @@ select {
     0 0 0 3px rgba(139, 124, 246, 0.14);
 }
 
-.agent-composer button {
+.agent-composer > button {
   position: absolute;
   right: 22px;
   bottom: 22px;
@@ -3088,12 +3236,12 @@ select {
     filter 140ms ease;
 }
 
-.agent-composer button:hover:not(:disabled) {
+.agent-composer > button:hover:not(:disabled) {
   filter: brightness(1.08);
   transform: translateY(-0.5px);
 }
 
-.agent-composer button:active:not(:disabled) {
+.agent-composer > button:active:not(:disabled) {
   transform: scale(0.94);
 }
 
@@ -3748,6 +3896,26 @@ select {
 .settings-form__input-with-icon .settings-icon {
   position: absolute;
   right: 4px;
+}
+
+.settings-dialog__listening {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 18px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.settings-dialog__listening input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.settings-dialog__listening small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
 }
 
 .settings-dialog__privacy {

@@ -1,3 +1,4 @@
+import { prepareListening } from '../src/renderer/core-client/listening.js';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   AgentEvent,
@@ -936,4 +937,128 @@ describe('LiveAgentAdapter', () => {
     expect(adapter.getState().activityHistory).toEqual([]);
     expect(adapter.getState().executionStartedAt).toBeNull();
   });
+});
+
+it('shares one decode across excerpts, releases at the end and can replay the original file', async () => {
+  const { bridge, dispatchAgent } = createFakeBridge();
+  dispatchAgent.mockResolvedValue({ ok: true });
+  const decode = vi.fn(() =>
+    Promise.resolve({
+      sampleRate: 24000,
+      length: 4800,
+      duration: 0.2,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(4800).fill(0.25),
+    }),
+  );
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      decodeAudioData = decode;
+    },
+  );
+  vi.stubGlobal(
+    'FileReader',
+    class {
+      result = '';
+      onload?: () => void;
+      readAsDataURL(blob: Blob) {
+        void blob.arrayBuffer().then((bytes) => {
+          this.result =
+            'data:audio/wav;base64,' + Buffer.from(bytes).toString('base64');
+          this.onload?.();
+        });
+      }
+    },
+  );
+  const listening = prepareListening(
+    { reference: new File(['sound'], 'ref.wav') },
+    bridge,
+    projectId,
+  );
+  const request = (startSeconds: number) =>
+    listening.respond({
+      type: 'agent.audio.request',
+      projectId,
+      sessionId,
+      executionId,
+      clipId: crypto.randomUUID(),
+      request: { source: 'reference', startSeconds, durationSeconds: 0.1 },
+    });
+  try {
+    await request(0);
+    await request(0.1);
+    expect(decode).toHaveBeenCalledTimes(1);
+    expect(dispatchAgent.mock.calls[1]?.[0]).toMatchObject({
+      clip: { ok: true, more: false, seconds: 0.1 },
+    });
+    await request(0);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(dispatchAgent.mock.calls[2]?.[0]).toMatchObject({
+      clip: { ok: true, more: true, seconds: 0.1 },
+    });
+  } finally {
+    listening.dispose();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('indexes retrieved recordings on completion and never grants reference access for a mention', async () => {
+  const { bridge, dispatchAgent, emit } = createFakeBridge();
+  const asset = { name: 'loop.wav', sha256: 'a'.repeat(64) };
+  dispatchAgent
+    .mockResolvedValueOnce({
+      ok: true,
+      result: {
+        type: 'agent.session.active',
+        session: { sessionId, projectId, createdAt: '2026-12-13' },
+        messages: [],
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      result: { type: 'agent.session.listed', sessions: [] },
+    })
+    .mockResolvedValue({
+      ok: true,
+      result: { type: 'agent.message.accepted', executionId },
+    });
+  const adapter = createLiveAgentAdapter({ projectId, bridge });
+  await adapter.initialize();
+  await adapter.sendMessage('listen', undefined, {
+    audio: { reference: new File(['a'], 'loop.wav') },
+    audioAsset: asset,
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).toMatchObject({
+    audioAsset: asset,
+    listen: ['reference'],
+  });
+  emit({
+    type: 'agent.textDelta',
+    sessionId,
+    projectId,
+    executionId,
+    text: 'Done',
+    audioAsset: asset,
+  });
+  emit({ type: 'agent.executionCompleted', sessionId, projectId, executionId });
+  expect(adapter.getState().messages.at(-1)?.audioAsset).toEqual(asset);
+  await adapter.sendMessage('mention', undefined, {
+    audio: { currentRevision: 'rev' },
+    mentionsHistory: true,
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).toMatchObject({
+    listen: ['current', 'candidate'],
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).not.toHaveProperty('audioAsset');
+  emit({
+    type: 'agent.textDelta',
+    sessionId,
+    projectId,
+    executionId,
+    text: 'Another reply',
+  });
+  emit({ type: 'agent.executionCompleted', sessionId, projectId, executionId });
+  expect(adapter.getState().messages.at(-1)).not.toHaveProperty('audioAsset');
+  adapter.dispose();
 });

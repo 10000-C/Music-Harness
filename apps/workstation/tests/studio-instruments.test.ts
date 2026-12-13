@@ -311,3 +311,40 @@ it('renders real volume, pan and brightness changes through the exported MIDI', 
     (await measure(100, 64, 127)).balance,
   );
 }, 15000);
+
+it('isolates only the selected audio channels and bypasses both inserts and synth effects on dry listens', async () => {
+  const bank = await readFile(
+    new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+  );
+  const score = createInitialComposition().replace(
+    '[V:track.keys] z4',
+    '[V:track.keys] C4',
+  );
+  const config = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.keys', {
+    effects: [{ id: 'delay@1' }],
+  });
+  const midi = compileComposition(canonicalizeExternalAbc(score), config)
+    .playback.midiDocument.fileBytes;
+  async function first(
+    options: NonNullable<Parameters<typeof renderStudioBlocks>[3]>,
+  ) {
+    for await (const block of renderStudioBlocks(
+      midi,
+      Uint8Array.from(bank).buffer,
+      config,
+      options,
+    ))
+      return block.stems;
+    throw new Error('Empty render');
+  }
+  const muted = await first({ trackIds: ['track.bass'] });
+  expect(muted).toHaveLength(1);
+  expect(muted[0]?.left.some((v) => Math.abs(v) > 1 / 32768)).toBe(false);
+  const wet = await first({ trackIds: ['track.bass', 'track.keys'] });
+  expect(wet[1]?.effects[0]?.id).toBe('delay@1');
+  expect(wet[1]?.left.some((v) => Math.abs(v) > 0.001)).toBe(true);
+  const dry = await first({ trackIds: ['track.keys'], includeEffects: false });
+  expect(dry).toHaveLength(1);
+  expect(dry[0]?.left.some((v) => Math.abs(v) > 0.001)).toBe(true);
+  expect(wet[0]?.left.some((v) => Math.abs(v) > 1 / 32768)).toBe(true);
+}, 20000);

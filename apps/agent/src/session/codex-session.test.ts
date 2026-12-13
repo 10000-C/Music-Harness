@@ -56,6 +56,23 @@ describe('CodexSessions', () => {
     );
   });
 
+  it('restores only validated recording metadata for the original conversation', async () => {
+    const audioAsset = { name: '吉他.wav', sha256: 'a'.repeat(64) };
+    await sessions.bind(sessionA, threadA);
+    await sessions.append(sessionA, { ...reply, audioAsset });
+    const restarted = new CodexSessions(root);
+    expect((await restarted.read(sessionA)).messages).toEqual([
+      { ...reply, audioAsset },
+    ]);
+    expect((await restarted.read(sessionB)).messages).toEqual([]);
+    await expect(
+      sessions.append(sessionA, {
+        ...reply,
+        audioAsset: { ...audioAsset, name: '../private.wav' },
+      }),
+    ).rejects.toThrow();
+  });
+
   it('isolates threads and messages in the same storage root', async () => {
     await Promise.all([
       sessions.bind(sessionA, threadA),

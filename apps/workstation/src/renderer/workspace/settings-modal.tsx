@@ -135,6 +135,9 @@ export const SettingsModal = ({
 }: SettingsModalProps) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const { account, run } = useCodexAccount(onAccountStatus);
+  const [candidateListening, setCandidateListening] = useState(
+    initialSettings?.candidateListening ?? true,
+  );
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [provider, setProvider] = useState(
     initialSettings?.provider ?? 'codex',
@@ -220,7 +223,7 @@ export const SettingsModal = ({
     setError('');
     setSaving(true);
     try {
-      await onSave(settings);
+      await onSave({ ...settings, candidateListening });
     } catch (reason) {
       setError(
         reason instanceof Error && reason.message
@@ -510,6 +513,24 @@ export const SettingsModal = ({
               )}
             </div>
           )}
+          <label className="settings-dialog__listening">
+            <input
+              type="checkbox"
+              checked={candidateListening}
+              onChange={(event) => {
+                setCandidateListening(event.currentTarget.checked);
+              }}
+              aria-describedby="candidate-listening-note"
+            />
+            <span>
+              Allow Current and Candidate listening
+              <small id="candidate-listening-note">
+                The agent can send saved Current and ready Candidate clips to
+                your model provider when it listens. Clips may remain in chat
+                history. Applies to future messages in all projects.
+              </small>
+            </span>
+          </label>
           <p className="settings-dialog__privacy" id="settings-privacy">
             <ShieldCheckIcon size={18} aria-hidden="true" />
             If you switch providers, your next message may share existing chat

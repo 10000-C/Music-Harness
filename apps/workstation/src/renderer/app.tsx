@@ -54,6 +54,10 @@ import {
   type CurrentExportAdapter,
 } from './export/index.js';
 import { CompetitionAgentPanel } from './workspace/agent/competition-agent-panel.js';
+import {
+  audioPrompt,
+  type AudioSelection,
+} from './core-client/audio-assets.js';
 import { LiveAgentPanel } from './workspace/agent/live-agent-panel.js';
 import type { AgentSessionId } from '@agent-music/contracts';
 import { ArrangementMap } from './workspace/arrangement-map.js';
@@ -982,7 +986,7 @@ const LiveProjectWorkspace = () => {
         .catch(() => {
           if (active) setAgentSettings(null);
         });
-    } else setAgentSettings({ provider: 'codex' });
+    } else setAgentSettings({ provider: 'codex', candidateListening: true });
     mounted.current = true;
     return () => {
       active = false;
@@ -1182,34 +1186,52 @@ const LiveProjectWorkspace = () => {
   });
   const { confirmLeave } = review;
 
-  const handleSendAgentMessage = useCallback(() => {
-    const draftPrompt = agentPrompt;
-    if (
-      draftPrompt.trim().length === 0 ||
-      sendingAgentMessage.current ||
-      !confirmLeave()
-    )
-      return;
-    const adapter = agentAdapter.current;
-    if (adapter === null) return;
-    const taskContext =
-      candidateState?.task !== null && candidateState?.task !== undefined
-        ? {
-            taskId: candidateState.task.taskId,
-            candidateId: candidateState.task.candidateId,
-          }
-        : undefined;
-    sendingAgentMessage.current = true;
-    void adapter
-      .sendMessage(draftPrompt, taskContext, {
-        onQueued: () => {
-          setAgentPrompt((current) => (current === draftPrompt ? '' : current));
-        },
-      })
-      .finally(() => {
-        sendingAgentMessage.current = false;
-      });
-  }, [agentPrompt, candidateState?.task, confirmLeave]);
+  const handleSendAgentMessage = useCallback(
+    (selection: AudioSelection, queued: () => void) => {
+      const draftPrompt = agentPrompt;
+      const request = audioPrompt(draftPrompt, selection);
+      const { upload, mentions } = selection;
+      if (!request || sendingAgentMessage.current || !confirmLeave()) return;
+      const adapter = agentAdapter.current;
+      if (adapter === null) return;
+      const taskContext =
+        candidateState?.task !== null && candidateState?.task !== undefined
+          ? {
+              taskId: candidateState.task.taskId,
+              candidateId: candidateState.task.candidateId,
+            }
+          : undefined;
+      sendingAgentMessage.current = true;
+      void adapter
+        .sendMessage(request, taskContext, {
+          ...(upload ? { audioAsset: upload.asset } : {}),
+          mentionsHistory: mentions.length > 0,
+          audio: {
+            ...(agentSettings?.candidateListening && project?.state === 'ready'
+              ? { currentRevision: project.currentRevision }
+              : {}),
+            ...(upload ? { reference: upload.file } : {}),
+          },
+          onQueued: () => {
+            queued();
+            setAgentPrompt((current) =>
+              current === draftPrompt ? '' : current,
+            );
+          },
+        })
+        .finally(() => {
+          sendingAgentMessage.current = false;
+        });
+    },
+    [
+      agentPrompt,
+      agentSettings?.candidateListening,
+      project?.state,
+      project?.currentRevision,
+      candidateState?.task,
+      confirmLeave,
+    ],
+  );
 
   const handleCancelAgentExecution = useCallback(() => {
     void agentAdapter.current?.cancel();
@@ -2033,6 +2055,7 @@ const LiveProjectWorkspace = () => {
         )}
       </main>
       <LiveAgentPanel
+        key={`${project?.projectId ?? 'closed'}:${agentState?.activeSession?.sessionId ?? 'new'}`}
         savingSound={review.saving}
         state={agentState}
         prompt={agentPrompt}

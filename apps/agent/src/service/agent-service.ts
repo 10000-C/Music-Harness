@@ -1,3 +1,4 @@
+import { ListeningRequests } from '../runtime/listening.js';
 import type {
   AgentCommand,
   AgentCommandResult,
@@ -62,6 +63,7 @@ export interface AgentServiceDependencies {
 }
 
 export class AgentService {
+  private readonly audio = new ListeningRequests();
   public constructor(private readonly dependencies: AgentServiceDependencies) {}
 
   public async handle(
@@ -116,6 +118,9 @@ export class AgentService {
           messages: await this.dependencies.readConversation(session.sessionId),
         };
       }
+      case 'agent.audio.reply':
+        this.audio.reply(command);
+        return { type: 'agent.audio.received', requestId: command.requestId };
       case 'agent.message.send':
         return this.sendMessage(command, emit);
       case 'agent.execution.cancel':
@@ -183,6 +188,7 @@ export class AgentService {
         sessionId: command.sessionId,
         ...(command.task === undefined ? {} : { task: command.task }),
         text: command.text,
+        listening: this.audio.forTurn(command, emit),
       },
       emit,
     );

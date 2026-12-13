@@ -12,7 +12,7 @@ const clampSample = (value: number): number =>
 /** Encode a rendered audio buffer into a canonical PCM16 RIFF/WAV payload. */
 export const encodeAudioBufferToWav = (
   audioBuffer: AudioBufferLike,
-): Uint8Array => {
+): Uint8Array<ArrayBuffer> => {
   if (
     !Number.isInteger(audioBuffer.sampleRate) ||
     audioBuffer.sampleRate <= 0 ||

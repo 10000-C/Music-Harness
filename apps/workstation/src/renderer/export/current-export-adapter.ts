@@ -1,5 +1,5 @@
 import { streamMix, type WritePcm } from './render-effect-mix.js';
-import type { StudioBlock } from './render-studio-wav.js';
+import type { StudioBlock, RenderOptions } from './render-studio-wav.js';
 import { loadStudioSoundFont } from '../opendaw-runtime/builtin-soundfont.js';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 import {
@@ -27,6 +27,7 @@ export interface CurrentWavRenderer {
     write: WritePcm,
     signal?: AbortSignal,
     config?: PreparedCurrentExport['soundConfig'],
+    options?: RenderOptions,
   ): Promise<number>;
 }
 
@@ -235,7 +236,7 @@ export const createCurrentExportAdapter = ({
 export const createStudioWavRenderer = (
   onProgress?: (percent: number) => void,
 ): CurrentWavRenderer => ({
-  async render(midi, write, signal, config) {
+  async render(midi, write, signal, config, options) {
     signal?.throwIfAborted();
     const soundFont = await loadStudioSoundFont();
     signal?.throwIfAborted();
@@ -269,7 +270,9 @@ export const createStudioWavRenderer = (
                 },
                 { once: true, signal: listeners.signal },
               );
-              worker.postMessage(first ? { midi, soundFont, config } : 'next');
+              worker.postMessage(
+                first ? { midi, soundFont, config, options } : 'next',
+              );
             },
           );
           first = false;
@@ -281,7 +284,13 @@ export const createStudioWavRenderer = (
       }
     }
     try {
-      return await streamMix(blocks(), write, signal, onProgress);
+      return await streamMix(
+        blocks(),
+        write,
+        signal,
+        onProgress,
+        options?.maxFrames,
+      );
     } finally {
       worker.terminate();
     }

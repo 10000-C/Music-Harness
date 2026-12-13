@@ -1,5 +1,7 @@
+import type { TurnListening } from '../runtime/listening.js';
 import { randomUUID } from 'node:crypto';
 import type {
+  AudioAsset,
   AgentToolActivity,
   AgentEvent,
   AgentExecutionId,
@@ -26,7 +28,11 @@ export interface AgentRuntimeResult {
 
 export type RuntimeEvent =
   | (AgentToolActivity & { readonly type: 'toolStatus' })
-  | { readonly type: 'reply'; readonly text: string }
+  | {
+      readonly type: 'reply';
+      readonly text: string;
+      readonly audioAsset?: AudioAsset;
+    }
   | { readonly type: 'tool'; readonly name: string; readonly value: unknown };
 
 export interface AgentRuntimePort {
@@ -45,6 +51,7 @@ export interface AgentRuntimeFactoryPort {
       readonly repairMode: boolean;
       readonly instructions: string;
       readonly diagnosticContext?: DiagnosticExecution;
+      readonly listening?: TurnListening | undefined;
     },
   ): Promise<AgentRuntimePort>;
 }
@@ -92,6 +99,7 @@ export interface AgentWorkflowDependencies {
 }
 
 export interface StartAgentExecutionInput {
+  readonly listening?: TurnListening | undefined;
   readonly projectId: ProjectId;
   readonly sessionId: AgentSessionId;
   readonly task?: {
@@ -133,6 +141,7 @@ interface ActiveTaskReference {
 }
 
 interface ActiveExecution {
+  readonly listening: TurnListening | undefined;
   readonly projectId: ProjectId;
   readonly sessionId: AgentSessionId;
   readonly executionId: AgentExecutionId;
@@ -285,6 +294,7 @@ export class AgentWorkflow {
     const execution: ActiveExecution = {
       projectId: input.projectId,
       sessionId: input.sessionId,
+      listening: input.listening,
       executionId,
       emit,
       cancelRequested: false,
@@ -569,6 +579,7 @@ export class AgentWorkflow {
       execution.sessionId,
       {
         repairMode,
+        listening: execution.listening,
         instructions: executionInstructions(
           execution,
           taskContext,
@@ -636,6 +647,9 @@ export class AgentWorkflow {
             sessionId: execution.sessionId,
             executionId: execution.executionId,
             text: next.value.text,
+            ...(next.value.audioAsset
+              ? { audioAsset: next.value.audioAsset }
+              : {}),
           });
           continue;
         }
