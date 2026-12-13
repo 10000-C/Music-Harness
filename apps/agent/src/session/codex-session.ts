@@ -9,13 +9,15 @@ import {
 } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-import type {
-  AgentConversationMessage,
-  AgentSessionId,
+import {
+  isAudioAsset,
+  type AudioAsset,
+  type AgentConversationMessage,
+  type AgentSessionId,
 } from '@agent-music/contracts';
 import { z } from 'zod';
 
-// Codex owns the model context. Only the resume ID and display text live here.
+// Keep only display history and reference metadata here, never audio bytes.
 interface Session {
   readonly threadId?: string;
   readonly messages: readonly AgentConversationMessage[];
@@ -25,10 +27,20 @@ const uuid = z.uuid().toLowerCase();
 const thread = z
   .union([z.uuidv7(), z.uuidv4()])
   .transform((id) => id.toLowerCase());
-const messageSchema = z.strictObject({
-  role: z.enum(['user', 'assistant']),
-  text: z.string(),
-});
+const messageSchema = z.union([
+  z.strictObject({ role: z.literal('user'), text: z.string() }),
+  z
+    .strictObject({
+      role: z.literal('assistant'),
+      text: z.string(),
+      audioAsset: z.custom<AudioAsset>(isAudioAsset).optional(),
+    })
+    .transform(({ text, audioAsset }) => ({
+      role: 'assistant' as const,
+      text,
+      ...(audioAsset ? { audioAsset } : {}),
+    })),
+]);
 const documentSchema = z.strictObject({
   formatVersion: z.literal(1),
   sessionId: uuid,

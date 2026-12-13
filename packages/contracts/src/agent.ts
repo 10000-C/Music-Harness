@@ -23,7 +23,13 @@ export interface AgentSessionSummary {
   readonly createdAt: string;
 }
 
+export interface AudioAsset {
+  readonly name: string;
+  readonly sha256: string;
+}
+
 export interface AgentConversationMessage {
+  readonly audioAsset?: AudioAsset;
   readonly role: 'user' | 'assistant';
   readonly text: string;
 }
@@ -81,6 +87,7 @@ export type AgentCommand =
   | (AgentCommandBase & {
       readonly type: 'agent.message.send';
       readonly listen?: readonly ListeningSource[];
+      readonly audioAsset?: AudioAsset;
       readonly sessionId: AgentSessionId;
       readonly task?: {
         readonly taskId: TaskId;
@@ -157,6 +164,7 @@ export type AgentEvent =
   | (AgentEventBase & AgentToolActivity & { readonly type: 'agent.toolStatus' })
   | (AgentEventBase & {
       readonly type: 'agent.textDelta';
+      readonly audioAsset?: AudioAsset;
       readonly text: string;
     })
   | (AgentEventBase & {
@@ -247,11 +255,24 @@ const isSessionSummary = (value: unknown): value is AgentSessionSummary =>
   isUuid(value.projectId) &&
   isNonEmptyString(value.createdAt);
 
+export const isAudioAsset = (value: unknown): value is AudioAsset =>
+  isRecord(value) &&
+  hasOnlyAllowedKeys(value, ['name', 'sha256']) &&
+  isNonEmptyString(value.name) &&
+  value.name.length <= 255 &&
+  !value.name.includes('/') &&
+  !value.name.includes(String.fromCharCode(92)) &&
+  !/[\p{Cc}]/u.test(value.name) &&
+  typeof value.sha256 === 'string' &&
+  /^[a-f0-9]{64}$/u.test(value.sha256);
+
 const isConversationMessage = (
   value: unknown,
 ): value is AgentConversationMessage =>
   isRecord(value) &&
-  hasOnlyAllowedKeys(value, ['role', 'text']) &&
+  hasOnlyAllowedKeys(value, ['role', 'text'], ['audioAsset']) &&
+  (value.audioAsset === undefined ||
+    (value.role === 'assistant' && isAudioAsset(value.audioAsset))) &&
   (value.role === 'user' || value.role === 'assistant') &&
   typeof value.text === 'string';
 
@@ -374,8 +395,12 @@ export const isAgentCommand = (value: unknown): value is AgentCommand => {
         hasOnlyAllowedKeys(
           value,
           ['type', 'requestId', 'projectId', 'sessionId', 'text'],
-          ['task', 'listen'],
+          ['task', 'listen', 'audioAsset'],
         ) &&
+        (value.audioAsset === undefined ||
+          (isAudioAsset(value.audioAsset) &&
+            Array.isArray(value.listen) &&
+            value.listen.includes('reference'))) &&
         (value.listen === undefined ||
           (Array.isArray(value.listen) &&
             value.listen.length >= 1 &&
@@ -509,13 +534,13 @@ export const isAgentEvent = (value: unknown): value is AgentEvent => {
       );
     case 'agent.textDelta':
       return (
-        hasOnlyAllowedKeys(value, [
-          'type',
-          'projectId',
-          'sessionId',
-          'executionId',
-          'text',
-        ]) && typeof value.text === 'string'
+        hasOnlyAllowedKeys(
+          value,
+          ['type', 'projectId', 'sessionId', 'executionId', 'text'],
+          ['audioAsset'],
+        ) &&
+        (value.audioAsset === undefined || isAudioAsset(value.audioAsset)) &&
+        typeof value.text === 'string'
       );
     case 'agent.executionCompleted':
     case 'agent.executionCancelled':
