@@ -18,7 +18,11 @@ type ModelTurn =
         readonly arguments: Readonly<Record<string, unknown>>;
       };
     }
-  | { readonly error: string }
+  | {
+      readonly error: string;
+      readonly errorCode?: string;
+      readonly status?: number;
+    }
   | { readonly code: string }
   | { readonly text: string };
 
@@ -89,12 +93,20 @@ export const startFakeResponses = async (
         const turn = typeof turns === 'function' ? turns() : turns[index - 1];
         if (turn === undefined) throw new Error('Unexpected model call');
         if ('error' in turn) {
+          if (turn.status === 413) {
+            response
+              .writeHead(413, { 'content-type': 'text/html' })
+              .end(turn.error);
+            return;
+          }
           response
-            .writeHead(400, { 'content-type': 'application/json' })
+            .writeHead(turn.status ?? 400, {
+              'content-type': 'application/json',
+            })
             .end(
               JSON.stringify({
                 error: {
-                  code: 'invalid_value',
+                  code: turn.errorCode ?? 'invalid_value',
                   type: 'invalid_request_error',
                   param: 'input',
                   message: turn.error,
