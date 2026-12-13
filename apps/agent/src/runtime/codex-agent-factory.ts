@@ -340,13 +340,17 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
               continue;
             }
             if (tool.data.server === 'listening') {
+              const omitted = result?.content.some(
+                (block) =>
+                  z
+                    .object({
+                      text: z.string().includes('audio content omitted'),
+                    })
+                    .safeParse(block).success,
+              );
+              // Codex replaces large audio blocks with truncated text in CLI events, not in the model input.
               const success =
-                status === 'completed' &&
-                result?.content.some(
-                  (block) =>
-                    z.object({ type: z.literal('audio') }).safeParse(block)
-                      .success,
-                );
+                status === 'completed' && result != null && !omitted;
               if (success)
                 pendingAudio.delete(
                   name === 'listenReference' ? 'reference' : 'candidate',
@@ -358,19 +362,10 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                   toolUseId: id,
                   toolName: name,
                   status: success ? 'success' : 'error',
-                  result: { audioReturned: Boolean(success) },
+                  result: { audioReturned: success },
                 });
               yield { ...activity, status: success ? 'succeeded' : 'failed' };
-              if (
-                result?.content.some(
-                  (block) =>
-                    z
-                      .object({
-                        text: z.string().includes('audio content omitted'),
-                      })
-                      .safeParse(block).success,
-                )
-              )
+              if (omitted)
                 throw codexFailure(
                   'Codex could not deliver audio. Select GPT-6.3 Astra with audio support.',
                 );

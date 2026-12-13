@@ -28,7 +28,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
     },
     { text: 'reference reviewed' },
     {
-      code: 'const r=await tools.mcp__listening__listenCandidate({startSeconds:4}); audio(r.content[0]);',
+      code: 'const r=await tools.mcp__listening__listenCandidate({startSeconds:4}); audio(r.content[0]); const end=await tools.mcp__listening__listenCandidate({startSeconds:600}); text(end.content[0].text);',
     },
     { text: 'candidate reviewed' },
     { code: 'text(typeof tools.mcp__listening__listenCandidate);' },
@@ -67,10 +67,14 @@ it('delivers reference and candidate as native audio through the real CLI on new
   });
   const events: AgentEvent[] = [];
   const requested: string[] = [];
-  const wave = (sample: number) =>
-    Buffer.concat([wavHeader(4410), Buffer.alloc(4410 * 4, sample)]).toString(
-      'base64',
-    );
+  const wave = (sample: number) => {
+    const rate = sample === 1 ? 24000 : 44100;
+    const frames = sample === 1 ? 60 * rate : 4410;
+    return Buffer.concat([
+      wavHeader(frames, rate),
+      Buffer.alloc(frames * 4, sample),
+    ]).toString('base64');
+  };
   const emit = (event: AgentEvent) => {
     events.push(event);
     if (event.type !== 'agent.audio.request') return;
@@ -83,12 +87,15 @@ it('delivers reference and candidate as native audio through the real CLI on new
       sessionId,
       executionId,
       clipId,
-      clip: {
-        ok: true,
-        wav: wave(event.source === 'reference' ? 1 : 2),
-        seconds: 0.1,
-        more: false,
-      },
+      clip:
+        event.startSeconds === 600
+          ? { ok: false, message: 'Past the end of the Candidate.' }
+          : {
+              ok: true,
+              wav: wave(event.source === 'reference' ? 1 : 2),
+              seconds: event.source === 'reference' ? 60 : 0.1,
+              more: false,
+            },
     };
     if (!isAgentCommand(reply)) throw new Error('invalid reply');
     void service.handle(reply, emit);
@@ -123,7 +130,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
       type: 'agent.textDelta',
       text: 'Audio not retrieved this turn: reference.\n\nunverified reply',
     });
-    expect(requested).toEqual(['reference:0', 'candidate:4']);
+    expect(requested).toEqual(['reference:0', 'candidate:4', 'candidate:600']);
     expect(events.every(isAgentEvent)).toBe(true);
     expect(JSON.stringify(events)).not.toContain('UklGR');
     for (const sample of [1, 2]) {
@@ -132,6 +139,22 @@ it('delivers reference and candidate as native audio through the real CLI on new
         JSON.stringify(last).includes('audio/wav;base64,' + wave(sample)),
       ).toBe(true);
     }
+    expect(
+      events.filter((e) => e.type === 'agent.toolStatus').map((e) => e.status),
+    ).toEqual([
+      'running',
+      'succeeded',
+      'running',
+      'succeeded',
+      'running',
+      'failed',
+    ]);
+    expect(
+      events
+        .filter((e) => e.type === 'agent.textDelta')
+        .map((e) => e.text)
+        .slice(0, 2),
+    ).toEqual(['reference reviewed', 'candidate reviewed']);
     expect(JSON.stringify(fake.requests[5]?.input.at(-1))).toContain(
       'undefined',
     );
@@ -140,4 +163,4 @@ it('delivers reference and candidate as native audio through the real CLI on new
     await mcp.stop();
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
-}, 45000);
+}, 90000);
