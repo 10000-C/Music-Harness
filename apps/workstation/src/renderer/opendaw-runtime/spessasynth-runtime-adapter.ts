@@ -1,3 +1,4 @@
+import { secondsAtTick } from './playback-time.js';
 import { buildEffectGraph } from '../effects/effect-graph.js';
 import { Sequencer, WorkletSynthesizer } from 'spessasynth_lib';
 import {
@@ -479,28 +480,7 @@ export class SpessaSynthRuntimeAdapter implements PlaybackRuntimeEnginePort<Spes
   #secondsAtTick(targetTick: Tick): number {
     const compilation = this.#activeCompilation;
     if (compilation === null) return 0;
-    const tempos = [...compilation.tempoMap].sort(
-      (left, right) => left.tick - right.tick,
-    );
-    let seconds = 0;
-    let cursor = 0;
-    const initialTempo = tempos.at(0);
-    let bpm = initialTempo?.tick === 0 ? initialTempo.bpm : 120;
-    for (const tempo of tempos) {
-      if (tempo.tick <= cursor) {
-        bpm = tempo.bpm;
-        continue;
-      }
-      if (tempo.tick >= targetTick) break;
-      seconds +=
-        ((tempo.tick - cursor) * 60) / (bpm * compilation.midiDocument.ppq);
-      cursor = tempo.tick;
-      bpm = tempo.bpm;
-    }
-    return (
-      seconds +
-      ((targetTick - cursor) * 60) / (bpm * compilation.midiDocument.ppq)
-    );
+    return secondsAtTick(compilation, targetTick);
   }
 
   #tickAtSeconds(targetSeconds: number): Tick {

@@ -10,7 +10,10 @@ import {
   compileComposition,
   createInitialCanonicalAbc,
 } from '../src/core/composition/index.js';
-import { candidateClip } from '../src/renderer/core-client/listening.js';
+import {
+  candidateClip,
+  candidateWindow,
+} from '../src/renderer/core-client/listening.js';
 import { streamMix } from '../src/renderer/export/render-effect-mix.js';
 import { WAV_RATE } from '../src/shared/wav-format.js';
 import type { DesktopBridge } from '../src/shared/desktop-bridge.js';
@@ -79,7 +82,11 @@ it('uses only the ready Candidate revision, including its sound config, and drop
     async (midi, _write, _signal, config, limit) => {
       expect(midi).toEqual(compiled.playback.midiDocument.fileBytes);
       expect(config?.tracks['track.keys'].volume).toBe(73);
-      expect(limit).toBe(62 * WAV_RATE + 1);
+      expect(limit).toEqual({
+        maxFrames: 62 * WAV_RATE + 1,
+        trackIds: ['track.keys'],
+        includeEffects: false,
+      });
       update();
       return WAV_RATE * 3;
     },
@@ -87,7 +94,12 @@ it('uses only the ready Candidate revision, including its sound config, and drop
   const result = await candidateClip(
     bridge,
     projectId,
-    2,
+    {
+      source: 'candidate',
+      startSeconds: 2,
+      trackIds: ['track.keys'],
+      includeEffects: false,
+    },
     new AbortController().signal,
     { render },
   );
@@ -116,7 +128,7 @@ it('does not render Current as a substitute for an unavailable Candidate', async
       }),
     },
     projectId,
-    0,
+    { source: 'candidate' },
     new AbortController().signal,
     { render },
   );
@@ -147,4 +159,32 @@ it('stops synthesizing at the requested clip boundary without pulling the rest o
     800,
   );
   expect(frames).toBe(800);
+});
+
+it('cuts inclusive measure ranges using the actual meter and tempo changes', () => {
+  const abc = createInitialCanonicalAbc()
+    .replace('M:4/4', 'M:3/4')
+    .replaceAll('z4 |', 'z3 | [Q:1/4=60] z3 | z3 |');
+  const music = compileComposition(canonicalizeExternalAbc(abc)).playback;
+  expect(
+    candidateWindow(music, {
+      source: 'candidate',
+      startMeasure: 2,
+      endMeasure: 3,
+    }),
+  ).toEqual({ start: 1.5 * WAV_RATE, end: 7.5 * WAV_RATE });
+  expect(
+    candidateWindow(music, {
+      source: 'candidate',
+      startMeasure: 3,
+      endMeasure: 4,
+    }),
+  ).toBe('Candidate has only 3 measures.');
+  expect(
+    candidateWindow(music, {
+      source: 'candidate',
+      startSeconds: 0.5,
+      durationSeconds: 2,
+    }),
+  ).toEqual({ start: 0.5 * WAV_RATE, end: 2.5 * WAV_RATE });
 });

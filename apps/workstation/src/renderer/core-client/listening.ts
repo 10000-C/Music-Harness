@@ -1,5 +1,9 @@
+import { secondsAtTick } from '../opendaw-runtime/playback-time.js';
 import type {
   AgentEvent,
+  CandidateListenRequest,
+  PlaybackCompilation,
+  ListeningRequest,
   ListeningClip,
   ListeningSource,
   ProjectId,
@@ -59,10 +63,19 @@ async function clip(
   });
 }
 
-async function referenceClip(audio: AudioBuffer, startSeconds: number) {
+async function referenceClip(
+  audio: AudioBuffer,
+  {
+    startSeconds = 0,
+    durationSeconds = secondsPerClip,
+  }: Extract<ListeningRequest, { source: 'reference' }>,
+) {
   const { sampleRate, numberOfChannels } = audio;
   const start = Math.round(startSeconds * sampleRate);
-  const length = Math.min(secondsPerClip * sampleRate, audio.length - start);
+  const length = Math.min(
+    Math.round(durationSeconds * sampleRate),
+    audio.length - start,
+  );
   if (length <= 0) return unavailable('Past the end of the reference.');
   const wav = encodeAudioBufferToWav({
     sampleRate,
@@ -78,10 +91,45 @@ async function referenceClip(audio: AudioBuffer, startSeconds: number) {
   );
 }
 
+export function candidateWindow(
+  compilation: PlaybackCompilation,
+  request: CandidateListenRequest,
+) {
+  if (!('startMeasure' in request)) {
+    const start = Math.round((request.startSeconds ?? 0) * WAV_RATE);
+    return {
+      start,
+      end:
+        start +
+        Math.round((request.durationSeconds ?? secondsPerClip) * WAV_RATE),
+    };
+  }
+  const meter = compilation.meterMap[0];
+  if (!meter || compilation.meterMap.length !== 1)
+    return 'Use a seconds range for this meter map.';
+  const ticks =
+    (compilation.midiDocument.ppq * 4 * meter.numerator) / meter.denominator;
+  const count = Math.ceil(compilation.totalTicks / ticks);
+  if (request.endMeasure > count)
+    return `Candidate has only ${String(count)} measures.`;
+  const start = Math.round(
+    secondsAtTick(compilation, (request.startMeasure - 1) * ticks) * WAV_RATE,
+  );
+  const end = Math.round(
+    secondsAtTick(
+      compilation,
+      Math.min(compilation.totalTicks, request.endMeasure * ticks),
+    ) * WAV_RATE,
+  );
+  if (end - start > secondsPerClip * WAV_RATE)
+    return 'Range exceeds 60 seconds. Select fewer measures.';
+  return { start, end };
+}
+
 export async function candidateClip(
   bridge: Pick<DesktopBridge, 'readCandidateState' | 'readPlaybackSnapshot'>,
   projectId: ProjectId,
-  startSeconds: number,
+  request: CandidateListenRequest,
   signal: AbortSignal,
   renderer: CurrentWavRenderer = createStudioWavRenderer(),
 ): Promise<ListeningClip> {
@@ -95,8 +143,9 @@ export async function candidateClip(
   if (!result.ok || !sourceMatches(result.snapshot, projectId, source))
     return unavailable('Candidate changed. Request the latest mix again.');
   const { midiDocument, soundConfig } = result.snapshot.compilation;
-  const start = Math.round(startSeconds * WAV_RATE);
-  const end = start + secondsPerClip * WAV_RATE;
+  const bounds = candidateWindow(result.snapshot.compilation, request);
+  if (typeof bounds === 'string') return unavailable(bounds);
+  const { start, end } = bounds;
   const parts: BlobPart[] = [];
   const frames = await renderer.render(
     midiDocument.fileBytes,
@@ -108,7 +157,11 @@ export async function candidateClip(
     },
     signal,
     soundConfig,
-    end + 1,
+    {
+      maxFrames: end + 1,
+      ...(request.trackIds ? { trackIds: request.trackIds } : {}),
+      includeEffects: request.includeEffects ?? true,
+    },
   );
   signal.throwIfAborted();
   const latest = await bridge.readCandidateState(projectId);
@@ -157,7 +210,7 @@ export function prepareListening(
       const audio = await decoded;
       if (audio.numberOfChannels > 2 || audio.duration > 1200)
         return unavailable('Use a mono or stereo recording up to 20 minutes.');
-      return referenceClip(audio, startSeconds);
+      return referenceClip(audio, { source, startSeconds });
     }
     if (source === 'candidate' && draft.candidate) {
       if (rendering)
@@ -166,7 +219,12 @@ export function prepareListening(
         );
       rendering = true;
       try {
-        return await candidateClip(bridge, projectId, startSeconds, signal);
+        return await candidateClip(
+          bridge,
+          projectId,
+          { source, startSeconds },
+          signal,
+        );
       } finally {
         rendering = false;
       }
