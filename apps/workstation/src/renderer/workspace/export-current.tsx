@@ -2,6 +2,7 @@ import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { FileAudioIcon } from '@phosphor-icons/react/dist/csr/FileAudio';
 import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { MusicNotesIcon } from '@phosphor-icons/react/dist/csr/MusicNotes';
 import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
 import {
   exportCurrentFormatLabel,
@@ -50,6 +51,12 @@ const FORMATS: readonly {
     title: 'Full mix WAV',
     detail: 'A finished offline render with its tail intact.',
     icon: FileAudioIcon,
+  },
+  {
+    format: 'abc',
+    title: 'ABC score',
+    detail: 'Editable six-track notation in UTF-8. No audio or effects.',
+    icon: MusicNotesIcon,
   },
 ];
 
