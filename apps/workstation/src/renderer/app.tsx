@@ -983,7 +983,7 @@ const LiveProjectWorkspace = () => {
         .catch(() => {
           if (active) setAgentSettings(null);
         });
-    } else setAgentSettings({ provider: 'codex' });
+    } else setAgentSettings({ provider: 'codex', candidateListening: true });
     mounted.current = true;
     return () => {
       active = false;

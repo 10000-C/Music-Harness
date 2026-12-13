@@ -51,7 +51,10 @@ const settingsSchema = z
     activeModelConfigId: name.nullable(),
     modelConfigs: z.array(apiConfig),
     local: localConfig.optional(),
-    agent: z.object({ maxRepairAttempts: z.number().int().nonnegative() }),
+    agent: z.object({
+      maxRepairAttempts: z.number().int().nonnegative(),
+      candidateListening: z.boolean().optional(),
+    }),
   })
   .refine((settings) => {
     const ids = new Set(settings.modelConfigs.map((config) => config.id));

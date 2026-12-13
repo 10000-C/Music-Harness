@@ -47,6 +47,7 @@ export async function readAgentSettings(): Promise<ProviderSettings | null> {
     const local = settings.local;
     return {
       provider: settings.provider ?? 'custom',
+      candidateListening: settings.agent.candidateListening ?? true,
       ...(custom
         ? { custom: { baseUrl: custom.endpoint, model: custom.model } }
         : {}),
@@ -79,6 +80,8 @@ export async function writeAgentSettings(
   const settings = store();
   try {
     const current = await load(settings);
+    if (input.candidateListening !== undefined)
+      current.agent.candidateListening = input.candidateListening;
     if (input.provider === 'codex') {
       await settings.write({ ...current, provider: 'codex' });
     } else if (input.provider === 'local') {
