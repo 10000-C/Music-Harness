@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import {
   isAgentCommand,
+  isListeningRequest,
   type AgentEvent,
   type AgentExecutionId,
   type AgentSessionId,
@@ -81,4 +82,34 @@ it('ignores replies from other executions and cancels the pending audio read', a
   });
   controller.abort();
   await expect(result).rejects.toThrow('Listening cancelled');
+});
+
+it('only allows measure ranges and mix controls on a Candidate', () => {
+  const candidate = {
+    source: 'candidate',
+    trackIds: ['track.bass', 'track.keys'],
+    includeEffects: false,
+    startMeasure: 2,
+    endMeasure: 4,
+  };
+  expect(isListeningRequest(candidate)).toBe(true);
+  expect(
+    isListeningRequest({
+      source: 'reference',
+      startSeconds: 1,
+      durationSeconds: 3,
+    }),
+  ).toBe(true);
+  for (const invalid of [
+    { ...candidate, source: 'reference' },
+    { source: 'reference', includeEffects: true },
+    { ...candidate, startSeconds: 0 },
+    { ...candidate, durationSeconds: 10 },
+    { ...candidate, endMeasure: 1 },
+    { source: 'candidate', startMeasure: 1 },
+    { ...candidate, trackIds: ['track.bass', 'track.bass'] },
+    { ...candidate, trackIds: [] },
+    { source: 'reference', durationSeconds: 61 },
+  ])
+    expect(isListeningRequest(invalid)).toBe(false);
 });

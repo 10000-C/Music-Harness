@@ -1,4 +1,10 @@
-import type { CandidateId, ProjectId, TaskId } from './domain.js';
+import {
+  isTrackIdArray,
+  type TrackId,
+  type CandidateId,
+  type ProjectId,
+  type TaskId,
+} from './domain.js';
 
 declare const agentSessionIdBrand: unique symbol;
 declare const agentExecutionIdBrand: unique symbol;
@@ -28,6 +34,20 @@ interface AgentCommandBase {
 }
 
 export type ListeningSource = 'reference' | 'candidate';
+interface ListenSeconds {
+  readonly startSeconds?: number;
+  readonly durationSeconds?: number;
+}
+export type CandidateListenRequest = {
+  readonly source: 'candidate';
+  readonly trackIds?: readonly TrackId[];
+  readonly includeEffects?: boolean;
+} & (
+  ListenSeconds | { readonly startMeasure: number; readonly endMeasure: number }
+);
+export type ListeningRequest =
+  ({ readonly source: 'reference' } & ListenSeconds) | CandidateListenRequest;
+
 export type ListeningClip =
   | {
       readonly ok: true;
@@ -250,6 +270,49 @@ const isCommandBase = (
 
 const isListeningSource = (v: unknown): v is ListeningSource =>
   v === 'reference' || v === 'candidate';
+export function isListeningRequest(value: unknown): value is ListeningRequest {
+  if (!isRecord(value) || !isListeningSource(value.source)) return false;
+  const candidate = value.source === 'candidate';
+  if (value.trackIds !== undefined && !isTrackIdArray(value.trackIds))
+    return false;
+  if (
+    value.includeEffects !== undefined &&
+    typeof value.includeEffects !== 'boolean'
+  )
+    return false;
+  const mix = candidate ? ['trackIds', 'includeEffects'] : [];
+  if ('startMeasure' in value || 'endMeasure' in value) {
+    return (
+      candidate &&
+      hasOnlyAllowedKeys(
+        value,
+        ['source', 'startMeasure', 'endMeasure'],
+        mix,
+      ) &&
+      typeof value.startMeasure === 'number' &&
+      Number.isSafeInteger(value.startMeasure) &&
+      value.startMeasure >= 1 &&
+      typeof value.endMeasure === 'number' &&
+      Number.isSafeInteger(value.endMeasure) &&
+      value.endMeasure >= value.startMeasure
+    );
+  }
+  return (
+    hasOnlyAllowedKeys(
+      value,
+      ['source'],
+      [...mix, 'startSeconds', 'durationSeconds'],
+    ) &&
+    (value.startSeconds === undefined ||
+      (typeof value.startSeconds === 'number' &&
+        value.startSeconds >= 0 &&
+        value.startSeconds <= 1200)) &&
+    (value.durationSeconds === undefined ||
+      (typeof value.durationSeconds === 'number' &&
+        value.durationSeconds >= 0.025 &&
+        value.durationSeconds <= 60))
+  );
+}
 const maxClipBase64 = Math.ceil((44 + 60 * 44100 * 4) / 3) * 4;
 const isListeningClip = (v: unknown): v is ListeningClip =>
   isRecord(v) &&
