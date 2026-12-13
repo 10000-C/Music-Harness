@@ -108,10 +108,12 @@ export async function streamMix(
   blocks: AsyncIterable<StudioBlock>,
   write: WritePcm,
   signal?: AbortSignal,
+  onProgress?: (percent: number) => void,
 ) {
   let mix: Awaited<ReturnType<typeof createEffectMix>> | undefined;
   let offset = 0;
   let keep = 0;
+  let total = 0;
   async function emit({ left, right }: Stereo) {
     signal?.throwIfAborted();
     // Do not trim silence between notes or before a delayed repeat.
@@ -126,6 +128,7 @@ export async function streamMix(
     }
     await write(encodeStereoPcm(left, right), offset);
     offset += left.length;
+    onProgress?.(Math.min(99, Math.floor((100 * offset) / total)));
   }
   try {
     for await (const block of blocks) {
@@ -136,6 +139,7 @@ export async function streamMix(
       if (offset === 0) {
         keep = block.scoreFrames;
         if (block.stems.length > 1) mix = await createEffectMix(block);
+        total = mix?.limit ?? block.scoreFrames + 2 * WAV_RATE;
       }
       await emit(mix ? await mix.render(offset, block.stems) : main);
     }

@@ -23,6 +23,29 @@ describe('ExportCurrentView presentation', () => {
     expect(html).not.toContain('Canonical ABC');
   });
 
+  it('shows WAV progress and a cancel button, then the actual failure message', () => {
+    const render = (status: 'exporting' | 'failed') =>
+      renderToStaticMarkup(
+        createElement(ExportCurrentView, {
+          projectName: 'Song',
+          currentRevision: 'rev123',
+          currentReady: true,
+          playbackInputReady: true,
+          selectedPaths: { wav: 'song.wav' },
+          exportStates: { wav: status },
+          wavProgress: 42,
+          exportErrors: { wav: 'The export file could not be written.' },
+          onCancelWav: vi.fn(),
+          onChoosePath: vi.fn(),
+          onStartExport: vi.fn(),
+        }),
+      );
+    expect(render('exporting')).toContain('42%');
+    expect(render('exporting')).toContain('Cancel export');
+    expect(render('failed')).toContain('The export file could not be written.');
+    expect(render('failed')).not.toContain('Cancel export');
+  });
+
   it('displays export statuses and disables buttons when busy', () => {
     const html = renderToStaticMarkup(
       createElement(ExportCurrentView, {

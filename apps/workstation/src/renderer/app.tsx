@@ -889,6 +889,10 @@ const LiveProjectWorkspace = () => {
   const [selectedExportPaths, setSelectedExportPaths] = useState<
     Partial<Record<ExportCurrentFormat, string>>
   >({});
+  const [wavProgress, setWavProgress] = useState(0);
+  const [exportErrors, setExportErrors] = useState<
+    Partial<Record<ExportCurrentFormat, string>>
+  >({});
   const [exportDeliveryStates, setExportDeliveryStates] = useState<
     Partial<
       Record<
@@ -1142,6 +1146,8 @@ const LiveProjectWorkspace = () => {
     exportAbortController.current = null;
     exportAdapter.current = null;
     setExportDeliveryStates({});
+    setExportErrors({});
+    setSelectedExportPaths({});
 
     const bridge = window.agentMusic;
     if (project?.state !== 'ready' || bridge === undefined) return undefined;
@@ -1150,7 +1156,9 @@ const LiveProjectWorkspace = () => {
       projectId: project.projectId,
       preparation: bridge,
       files: bridge,
-      wavRenderer: createStudioWavRenderer(),
+      wavRenderer: createStudioWavRenderer((percent) => {
+        if (exportAdapter.current === adapter) setWavProgress(percent);
+      }),
     });
     exportAdapter.current = adapter;
     return () => {
@@ -1392,6 +1400,7 @@ const LiveProjectWorkspace = () => {
 
       const controller = new AbortController();
       exportAbortController.current = controller;
+      if (format === 'wav') setWavProgress(0);
       setExportDeliveryStates((current) => ({
         ...current,
         [format]: 'preparing',
@@ -1403,7 +1412,7 @@ const LiveProjectWorkspace = () => {
       }));
       try {
         const outcome = await operation;
-        if (!mounted.current) return;
+        if (!mounted.current || exportAdapter.current !== adapter) return;
         if (outcome.ok) {
           setExportDeliveryStates((current) => ({
             ...current,
@@ -1415,6 +1424,10 @@ const LiveProjectWorkspace = () => {
             ...current,
             [format]:
               outcome.code === 'EXPORT_CANCELLED' ? 'cancelled' : 'failed',
+          }));
+          setExportErrors((previous) => ({
+            ...previous,
+            [format]: outcome.userMessage,
           }));
           setMessage(outcome.userMessage);
         }
@@ -1705,6 +1718,11 @@ const LiveProjectWorkspace = () => {
             playbackInputReady={project?.state === 'ready'}
             selectedPaths={selectedExportPaths}
             exportStates={exportDeliveryStates}
+            exportErrors={exportErrors}
+            wavProgress={wavProgress}
+            onCancelWav={() => {
+              exportAbortController.current?.abort();
+            }}
             onChoosePath={(format) => {
               void chooseExportPath(format);
             }}

@@ -232,7 +232,9 @@ export const createCurrentExportAdapter = ({
   return { exportCurrent };
 };
 
-export const createStudioWavRenderer = (): CurrentWavRenderer => ({
+export const createStudioWavRenderer = (
+  onProgress?: (percent: number) => void,
+): CurrentWavRenderer => ({
   async render(midi, write, signal, config) {
     signal?.throwIfAborted();
     const soundFont = await loadStudioSoundFont();
@@ -279,7 +281,7 @@ export const createStudioWavRenderer = (): CurrentWavRenderer => ({
       }
     }
     try {
-      return await streamMix(blocks(), write, signal);
+      return await streamMix(blocks(), write, signal, onProgress);
     } finally {
       worker.terminate();
     }
