@@ -1,0 +1,150 @@
+import { expect, it, vi } from 'vitest';
+import {
+  type CandidateId,
+  type ProjectId,
+  DEFAULT_SOUND_CONFIG,
+  patchTrackSound,
+} from '@agent-music/contracts';
+import {
+  canonicalizeExternalAbc,
+  compileComposition,
+  createInitialCanonicalAbc,
+} from '../src/core/composition/index.js';
+import { candidateClip } from '../src/renderer/core-client/listening.js';
+import { streamMix } from '../src/renderer/export/render-effect-mix.js';
+import { WAV_RATE } from '../src/shared/wav-format.js';
+import type { DesktopBridge } from '../src/shared/desktop-bridge.js';
+import type { CurrentWavRenderer } from '../src/renderer/export/index.js';
+
+const projectId = '00000000-0000-4000-8000-000000000201' as ProjectId;
+const candidateId = '00000000-0000-4000-8000-000000000202' as CandidateId;
+const sound = patchTrackSound(DEFAULT_SOUND_CONFIG, 'track.keys', {
+  volume: 73,
+});
+const compiled = compileComposition(
+  canonicalizeExternalAbc(
+    createInitialCanonicalAbc().replace(
+      '[V:track.keys] z4',
+      '[V:track.keys] C D E F',
+    ),
+  ),
+  sound,
+);
+function fixture() {
+  let revision = 'ready-1';
+  const bridge: Pick<
+    DesktopBridge,
+    'readCandidateState' | 'readPlaybackSnapshot'
+  > = {
+    readCandidateState: async () => ({
+      ok: true,
+      state: {
+        projectId,
+        sequence: 1,
+        task: null,
+        candidate: {
+          projectId,
+          candidateId,
+          baseRevision: 'current',
+          state: 'ready',
+        },
+        candidatePlaybackSnapshot: { candidateId, revision },
+      },
+    }),
+    readPlaybackSnapshot: async (_project, source) => ({
+      ok: true,
+      snapshot: {
+        type: 'playback.snapshot',
+        protocolVersion: 1,
+        requestId: 'listen',
+        projectId,
+        revision,
+        source,
+        compilation: compiled.playback,
+        timeline: compiled.timelineViewModel,
+      },
+    }),
+  };
+  return {
+    bridge,
+    update() {
+      revision = 'ready-2';
+    },
+  };
+}
+
+it('uses only the ready Candidate revision, including its sound config, and drops stale renders', async () => {
+  const { bridge, update } = fixture();
+  const render = vi.fn<CurrentWavRenderer['render']>(
+    async (midi, _write, _signal, config, limit) => {
+      expect(midi).toEqual(compiled.playback.midiDocument.fileBytes);
+      expect(config?.tracks['track.keys'].volume).toBe(73);
+      expect(limit).toBe(62 * WAV_RATE + 1);
+      update();
+      return WAV_RATE * 3;
+    },
+  );
+  const result = await candidateClip(
+    bridge,
+    projectId,
+    2,
+    new AbortController().signal,
+    { render },
+  );
+  expect(render).toHaveBeenCalledTimes(1);
+  expect(result).toEqual({
+    ok: false,
+    message: 'Candidate changed while rendering. Request the latest mix again.',
+  });
+});
+
+it('does not render Current as a substitute for an unavailable Candidate', async () => {
+  const { bridge } = fixture();
+  const render = vi.fn<CurrentWavRenderer['render']>();
+  const result = await candidateClip(
+    {
+      ...bridge,
+      readCandidateState: async () => ({
+        ok: true,
+        state: {
+          projectId,
+          sequence: 2,
+          task: null,
+          candidate: null,
+          candidatePlaybackSnapshot: null,
+        },
+      }),
+    },
+    projectId,
+    0,
+    new AbortController().signal,
+    { render },
+  );
+  expect(result.ok).toBe(false);
+  expect(render).not.toHaveBeenCalled();
+});
+
+it('stops synthesizing at the requested clip boundary without pulling the rest of the score', async () => {
+  async function* blocks() {
+    yield {
+      scoreFrames: 10000,
+      offset: 0,
+      stems: [
+        {
+          left: new Float32Array(1024),
+          right: new Float32Array(1024),
+          effects: [],
+        },
+      ],
+    };
+    throw new Error('read past clip');
+  }
+  const frames = await streamMix(
+    blocks(),
+    () => Promise.resolve(),
+    undefined,
+    undefined,
+    800,
+  );
+  expect(frames).toBe(800);
+});

@@ -59,7 +59,7 @@ const failedRead = (
   },
 });
 
-const sourceMatches = (
+export const sourceMatches = (
   snapshot: CorePlaybackSnapshot,
   projectId: ProjectId,
   source: RuntimeSource,

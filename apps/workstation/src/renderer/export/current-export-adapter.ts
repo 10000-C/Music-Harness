@@ -27,6 +27,7 @@ export interface CurrentWavRenderer {
     write: WritePcm,
     signal?: AbortSignal,
     config?: PreparedCurrentExport['soundConfig'],
+    maxFrames?: number,
   ): Promise<number>;
 }
 
@@ -235,7 +236,7 @@ export const createCurrentExportAdapter = ({
 export const createStudioWavRenderer = (
   onProgress?: (percent: number) => void,
 ): CurrentWavRenderer => ({
-  async render(midi, write, signal, config) {
+  async render(midi, write, signal, config, maxFrames) {
     signal?.throwIfAborted();
     const soundFont = await loadStudioSoundFont();
     signal?.throwIfAborted();
@@ -281,7 +282,7 @@ export const createStudioWavRenderer = (
       }
     }
     try {
-      return await streamMix(blocks(), write, signal, onProgress);
+      return await streamMix(blocks(), write, signal, onProgress, maxFrames);
     } finally {
       worker.terminate();
     }
