@@ -523,11 +523,11 @@ export const SettingsModal = ({
               aria-describedby="candidate-listening-note"
             />
             <span>
-              Allow Candidate listening
+              Allow Current and Candidate listening
               <small id="candidate-listening-note">
-                The agent can send rendered Candidate clips to your model
-                provider when it listens. Clips may remain in chat history.
-                Applies to future messages in all projects.
+                The agent can send saved Current and ready Candidate clips to
+                your model provider when it listens. Clips may remain in chat
+                history. Applies to future messages in all projects.
               </small>
             </span>
           </label>

@@ -89,6 +89,9 @@ export const listeningInstructions = (sources: readonly ListeningSource[]) =>
     sources.includes('reference')
       ? 'Listen to the attached recording with listen({source:"reference"}) before analyzing or transcribing it. Use Music Core for any requested edits.'
       : '',
+    sources.includes('current')
+      ? 'Use listen({source:"current"}) for the saved project, including comparisons when no Candidate is ready. Match the reference time window. State which version you heard. Do not request audio for ordinary conversation.'
+      : '',
     sources.includes('candidate')
       ? 'You may audition a ready Candidate with listen({source:"candidate"}) when asked. Do not request audio for ordinary conversation. For example listen({source:"candidate",trackIds:["track.bass"],startMeasure:2,endMeasure:4,includeEffects:false}) isolates bars 2 through 4 without effects. Use listSoundOptions for track IDs. When editing, do this after finishTask succeeds, before your final reply. Report what you hear and any remaining differences. Never apply the Candidate.'
       : '',
@@ -129,7 +132,7 @@ export async function startListening(
         'listen',
         {
           description:
-            'Hear one clip and forward its audio block using audio(block). Use seconds for any source, or BOTH startMeasure and endMeasure (1-based inclusive) instead of seconds for Candidate. Maximum 60 seconds. Candidate defaults to all tracks with effects. trackIds solos the selected tracks; includeEffects:false bypasses inserts and synth effects. The reference recording is already mixed.',
+            'Hear one clip and forward its audio block using audio(block). Use seconds for any source, or BOTH startMeasure and endMeasure (1-based inclusive) instead of seconds for Current (saved) or Candidate (ready proposal). Maximum 60 seconds. Each project mix defaults to all tracks with effects. trackIds solos the selected tracks; includeEffects:false bypasses inserts and synth effects. The reference recording is already mixed.',
           annotations: { readOnlyHint: true },
           inputSchema: z.strictObject({
             source: z.enum(listening.sources),
@@ -152,7 +155,7 @@ export async function startListening(
               content: [
                 {
                   type: 'text',
-                  text: 'Use seconds alone for reference. For candidate, use unique trackIds and either seconds or an inclusive startMeasure/endMeasure pair, not both.',
+                  text: 'Use seconds alone for reference. For project audio, use unique trackIds and either seconds or an inclusive startMeasure/endMeasure pair, not both.',
                 },
               ],
             };

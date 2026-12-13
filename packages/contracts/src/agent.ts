@@ -39,20 +39,20 @@ interface AgentCommandBase {
   readonly projectId: ProjectId;
 }
 
-export type ListeningSource = 'reference' | 'candidate';
+export type ListeningSource = 'reference' | 'current' | 'candidate';
 interface ListenSeconds {
   readonly startSeconds?: number;
   readonly durationSeconds?: number;
 }
-export type CandidateListenRequest = {
-  readonly source: 'candidate';
+export type ProjectListenRequest = {
+  readonly source: 'current' | 'candidate';
   readonly trackIds?: readonly TrackId[];
   readonly includeEffects?: boolean;
 } & (
   ListenSeconds | { readonly startMeasure: number; readonly endMeasure: number }
 );
 export type ListeningRequest =
-  ({ readonly source: 'reference' } & ListenSeconds) | CandidateListenRequest;
+  ({ readonly source: 'reference' } & ListenSeconds) | ProjectListenRequest;
 
 export type ListeningClip =
   | {
@@ -289,10 +289,10 @@ const isCommandBase = (
 } => isNonEmptyString(value.requestId) && isUuid(value.projectId);
 
 const isListeningSource = (v: unknown): v is ListeningSource =>
-  v === 'reference' || v === 'candidate';
+  v === 'reference' || v === 'current' || v === 'candidate';
 export function isListeningRequest(value: unknown): value is ListeningRequest {
   if (!isRecord(value) || !isListeningSource(value.source)) return false;
-  const candidate = value.source === 'candidate';
+  const project = value.source !== 'reference';
   if (value.trackIds !== undefined && !isTrackIdArray(value.trackIds))
     return false;
   if (
@@ -300,10 +300,10 @@ export function isListeningRequest(value: unknown): value is ListeningRequest {
     typeof value.includeEffects !== 'boolean'
   )
     return false;
-  const mix = candidate ? ['trackIds', 'includeEffects'] : [];
+  const mix = project ? ['trackIds', 'includeEffects'] : [];
   if ('startMeasure' in value || 'endMeasure' in value) {
     return (
-      candidate &&
+      project &&
       hasOnlyAllowedKeys(
         value,
         ['source', 'startMeasure', 'endMeasure'],
@@ -404,7 +404,7 @@ export const isAgentCommand = (value: unknown): value is AgentCommand => {
         (value.listen === undefined ||
           (Array.isArray(value.listen) &&
             value.listen.length >= 1 &&
-            value.listen.length <= 2 &&
+            value.listen.length <= 3 &&
             value.listen.every(isListeningSource) &&
             new Set(value.listen).size === value.listen.length)) &&
         isUuid(value.sessionId) &&

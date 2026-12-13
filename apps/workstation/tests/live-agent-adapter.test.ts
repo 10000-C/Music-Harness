@@ -972,7 +972,7 @@ it('shares one decode across excerpts, releases at the end and can replay the or
     },
   );
   const listening = prepareListening(
-    { reference: new File(['sound'], 'ref.wav'), candidate: false },
+    { reference: new File(['sound'], 'ref.wav') },
     bridge,
     projectId,
   );

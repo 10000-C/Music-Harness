@@ -24,7 +24,7 @@ export {
 export type {
   AudioAsset,
   ListeningRequest,
-  CandidateListenRequest,
+  ProjectListenRequest,
   ListeningSource,
   ListeningClip,
   AgentCommand,

@@ -21,9 +21,12 @@ const send = {
 
 it('rejects paths, unknown sources, duplicate grants and oversized clip durations at the IPC boundary', () => {
   expect(isAgentCommand(send)).toBe(true);
+  expect(
+    isAgentCommand({ ...send, listen: ['reference', 'current', 'candidate'] }),
+  ).toBe(true);
   for (const listen of [
     ['C:/recording.wav'],
-    ['current'],
+    ['draft'],
     ['candidate', 'candidate'],
     [],
     { path: 'input.wav' },
@@ -83,7 +86,7 @@ it('ignores replies from other executions and cancels the pending audio read', a
   await expect(result).rejects.toThrow('Listening cancelled');
 });
 
-it('only allows measure ranges and mix controls on a Candidate', () => {
+it('only allows measure ranges and mix controls on project sources', () => {
   const candidate = {
     source: 'candidate',
     trackIds: ['track.bass', 'track.keys'],
@@ -92,6 +95,7 @@ it('only allows measure ranges and mix controls on a Candidate', () => {
     endMeasure: 4,
   };
   expect(isListeningRequest(candidate)).toBe(true);
+  expect(isListeningRequest({ ...candidate, source: 'current' })).toBe(true);
   expect(
     isListeningRequest({
       source: 'reference',

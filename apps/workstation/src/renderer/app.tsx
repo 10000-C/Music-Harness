@@ -1210,7 +1210,9 @@ const LiveProjectWorkspace = () => {
       void adapter
         .sendMessage(request, taskContext, {
           audio: {
-            candidate: agentSettings?.candidateListening === true,
+            ...(agentSettings?.candidateListening && project?.state === 'ready'
+              ? { currentRevision: project.currentRevision }
+              : {}),
             ...(reference ? { reference } : {}),
           },
           onQueued: () => {
@@ -1227,6 +1229,8 @@ const LiveProjectWorkspace = () => {
     [
       agentPrompt,
       agentSettings?.candidateListening,
+      project?.state,
+      project?.currentRevision,
       candidateState?.task,
       confirmLeave,
     ],

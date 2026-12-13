@@ -11,8 +11,8 @@ import {
   createInitialCanonicalAbc,
 } from '../src/core/composition/index.js';
 import {
-  candidateClip,
-  candidateWindow,
+  projectClip,
+  projectWindow,
 } from '../src/renderer/core-client/listening.js';
 import { streamMix } from '../src/renderer/export/render-effect-mix.js';
 import { WAV_RATE } from '../src/shared/wav-format.js';
@@ -91,7 +91,7 @@ it('uses only the ready Candidate revision, including its sound config, and drop
       return WAV_RATE * 3;
     },
   );
-  const result = await candidateClip(
+  const result = await projectClip(
     bridge,
     projectId,
     {
@@ -100,6 +100,7 @@ it('uses only the ready Candidate revision, including its sound config, and drop
       trackIds: ['track.keys'],
       includeEffects: false,
     },
+    'current',
     new AbortController().signal,
     { render },
   );
@@ -113,7 +114,7 @@ it('uses only the ready Candidate revision, including its sound config, and drop
 it('does not render Current as a substitute for an unavailable Candidate', async () => {
   const { bridge } = fixture();
   const render = vi.fn<CurrentWavRenderer['render']>();
-  const result = await candidateClip(
+  const result = await projectClip(
     {
       ...bridge,
       readCandidateState: async () => ({
@@ -129,6 +130,7 @@ it('does not render Current as a substitute for an unavailable Candidate', async
     },
     projectId,
     { source: 'candidate' },
+    'current',
     new AbortController().signal,
     { render },
   );
@@ -167,24 +169,46 @@ it('cuts inclusive measure ranges using the actual meter and tempo changes', () 
     .replaceAll('z4 |', 'z3 | [Q:1/4=60] z3 | z3 |');
   const music = compileComposition(canonicalizeExternalAbc(abc)).playback;
   expect(
-    candidateWindow(music, {
+    projectWindow(music, {
       source: 'candidate',
       startMeasure: 2,
       endMeasure: 3,
     }),
   ).toEqual({ start: 1.5 * WAV_RATE, end: 7.5 * WAV_RATE });
   expect(
-    candidateWindow(music, {
+    projectWindow(music, {
       source: 'candidate',
       startMeasure: 3,
       endMeasure: 4,
     }),
   ).toBe('Candidate has only 3 measures.');
   expect(
-    candidateWindow(music, {
+    projectWindow(music, {
       source: 'candidate',
       startSeconds: 0.5,
       durationSeconds: 2,
     }),
   ).toEqual({ start: 0.5 * WAV_RATE, end: 2.5 * WAV_RATE });
+});
+
+it('requests Current directly, even without a Candidate, and never renders a mismatched revision', async () => {
+  const { bridge } = fixture();
+  const candidate = vi.spyOn(bridge, 'readCandidateState');
+  const playback = vi.spyOn(bridge, 'readPlaybackSnapshot');
+  const render = vi.fn<CurrentWavRenderer['render']>(() => Promise.resolve(0));
+  const result = await projectClip(
+    bridge,
+    projectId,
+    { source: 'current' },
+    'wrong-revision',
+    new AbortController().signal,
+    { render },
+  );
+  expect(result.ok).toBe(false);
+  expect(candidate).not.toHaveBeenCalled();
+  expect(playback).toHaveBeenCalledWith(projectId, {
+    kind: 'current',
+    revision: 'wrong-revision',
+  });
+  expect(render).not.toHaveBeenCalled();
 });

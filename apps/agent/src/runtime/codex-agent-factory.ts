@@ -269,6 +269,7 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
         const pendingAudio = new Set(listening?.sources);
         // Permission to audition a Candidate is not a request to render it on every chat turn.
         pendingAudio.delete('candidate');
+        pendingAudio.delete('current');
         let reply: string | undefined;
         for await (const raw of run(turn, signal)) {
           const event = eventSchema.parse(raw);

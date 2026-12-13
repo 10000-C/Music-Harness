@@ -1,7 +1,7 @@
 import { secondsAtTick } from '../opendaw-runtime/playback-time.js';
 import type {
   AgentEvent,
-  CandidateListenRequest,
+  ProjectListenRequest,
   PlaybackCompilation,
   ListeningRequest,
   ListeningClip,
@@ -23,7 +23,7 @@ import { sourceMatches } from '../opendaw-runtime/source-aware-playback-adapter.
 
 export interface AudioDraft {
   reference?: File;
-  candidate: boolean;
+  currentRevision?: string;
 }
 type Request = Extract<AgentEvent, { type: 'agent.audio.request' }>;
 const secondsPerClip = 60;
@@ -91,9 +91,9 @@ async function referenceClip(
   );
 }
 
-export function candidateWindow(
+export function projectWindow(
   compilation: PlaybackCompilation,
-  request: CandidateListenRequest,
+  request: ProjectListenRequest,
 ) {
   if (!('startMeasure' in request)) {
     const start = Math.round((request.startSeconds ?? 0) * WAV_RATE);
@@ -111,7 +111,7 @@ export function candidateWindow(
     (compilation.midiDocument.ppq * 4 * meter.numerator) / meter.denominator;
   const count = Math.ceil(compilation.totalTicks / ticks);
   if (request.endMeasure > count)
-    return `Candidate has only ${String(count)} measures.`;
+    return `${request.source === 'current' ? 'Current' : 'Candidate'} has only ${String(count)} measures.`;
   const start = Math.round(
     secondsAtTick(compilation, (request.startMeasure - 1) * ticks) * WAV_RATE,
   );
@@ -126,24 +126,35 @@ export function candidateWindow(
   return { start, end };
 }
 
-export async function candidateClip(
+export async function projectClip(
   bridge: Pick<DesktopBridge, 'readCandidateState' | 'readPlaybackSnapshot'>,
   projectId: ProjectId,
-  request: CandidateListenRequest,
+  request: ProjectListenRequest,
+  currentRevision: string,
   signal: AbortSignal,
   renderer: CurrentWavRenderer = createStudioWavRenderer(),
 ): Promise<ListeningClip> {
-  const state = await bridge.readCandidateState(projectId);
-  const ref =
-    state.ok && !state.state.task && state.state.candidatePlaybackSnapshot;
-  if (!ref)
-    return unavailable('No ready Candidate. Finish the task before listening.');
-  const source = { kind: 'candidate', ...ref } as const;
+  const label = request.source === 'current' ? 'Current' : 'Candidate';
+  let source: import('../../shared/playback-bridge.js').PlaybackSnapshotSource;
+  if (request.source === 'current')
+    source = { kind: 'current', revision: currentRevision };
+  else {
+    const state = await bridge.readCandidateState(projectId);
+    const ref =
+      state.ok && !state.state.task && state.state.candidatePlaybackSnapshot;
+    if (!ref)
+      return unavailable(
+        'No ready Candidate. For the saved project use listen({source:"current"}).',
+      );
+    source = { kind: 'candidate', ...ref };
+  }
   const result = await bridge.readPlaybackSnapshot(projectId, source);
   if (!result.ok || !sourceMatches(result.snapshot, projectId, source))
-    return unavailable('Candidate changed. Request the latest mix again.');
+    return unavailable(
+      `${label} unavailable or changed. Request the latest mix again.`,
+    );
   const { midiDocument, soundConfig } = result.snapshot.compilation;
-  const bounds = candidateWindow(result.snapshot.compilation, request);
+  const bounds = projectWindow(result.snapshot.compilation, request);
   if (typeof bounds === 'string') return unavailable(bounds);
   const { start, end } = bounds;
   const parts: BlobPart[] = [];
@@ -164,19 +175,21 @@ export async function candidateClip(
     },
   );
   signal.throwIfAborted();
-  const latest = await bridge.readCandidateState(projectId);
-  const current =
-    latest.ok && !latest.state.task && latest.state.candidatePlaybackSnapshot;
-  if (
-    !current ||
-    current.candidateId !== ref.candidateId ||
-    current.revision !== ref.revision
-  )
-    return unavailable(
-      'Candidate changed while rendering. Request the latest mix again.',
-    );
+  if (source.kind === 'candidate') {
+    const latest = await bridge.readCandidateState(projectId);
+    const current =
+      latest.ok && !latest.state.task && latest.state.candidatePlaybackSnapshot;
+    if (
+      !current ||
+      current.candidateId !== source.candidateId ||
+      current.revision !== source.revision
+    )
+      return unavailable(
+        'Candidate changed while rendering. Request the latest mix again.',
+      );
+  }
   const length = Math.min(frames, end) - start;
-  if (length <= 0) return unavailable('Past the end of the Candidate.');
+  if (length <= 0) return unavailable(`Past the end of ${label}.`);
   const pcm = new Blob(parts).slice(0, length * WAV_FRAME_BYTES);
   return clip(
     new Blob([wavHeader(length).slice(), pcm]),
@@ -194,7 +207,7 @@ export function prepareListening(
   const { signal } = controller;
   const sources: ListeningSource[] = [];
   if (draft.reference) sources.push('reference');
-  if (draft.candidate) sources.push('candidate');
+  if (draft.currentRevision) sources.push('current', 'candidate');
   let decoded: Promise<AudioBuffer> | undefined;
   let rendering = false;
   async function read(request: ListeningRequest): Promise<ListeningClip> {
@@ -217,15 +230,21 @@ export function prepareListening(
         decoded = undefined;
       return result;
     }
-    if (request.source === 'candidate' && draft.candidate) {
+    if (request.source !== 'reference' && draft.currentRevision) {
       decoded = undefined;
       if (rendering)
         return unavailable(
-          'Already rendering a Candidate. Request one clip at a time.',
+          'Already rendering a mix. Request one clip at a time.',
         );
       rendering = true;
       try {
-        return await candidateClip(bridge, projectId, request, signal);
+        return await projectClip(
+          bridge,
+          projectId,
+          request,
+          draft.currentRevision,
+          signal,
+        );
       } finally {
         rendering = false;
       }
