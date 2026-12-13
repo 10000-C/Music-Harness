@@ -12,6 +12,11 @@ import type {
 import type { DesktopBridge } from '../../shared/desktop-bridge.js';
 import type { ServiceState } from '../../shared/service-status.js';
 
+export interface AgentActivityStep extends AgentToolActivity {
+  readonly startedAt: number;
+  readonly updatedAt: number;
+}
+
 export interface LiveAgentState {
   readonly projectId: ProjectId;
   readonly activeSession: AgentSessionSummary | null;
@@ -19,6 +24,9 @@ export interface LiveAgentState {
   readonly messages: readonly AgentConversationMessage[];
   readonly streamingText: string;
   readonly toolActivity: readonly AgentToolActivity[];
+  readonly activityHistory: readonly AgentActivityStep[];
+  readonly executionStartedAt: number | null;
+  readonly lastActivityAt: number | null;
   readonly isExecuting: boolean;
   readonly activeExecutionId: AgentExecutionId | null;
   readonly error: Readonly<{ code: string; message: string }> | null;
@@ -61,6 +69,9 @@ export const createLiveAgentAdapter = ({
     messages: [],
     streamingText: '',
     toolActivity: [],
+    activityHistory: [],
+    executionStartedAt: null,
+    lastActivityAt: null,
     isExecuting: false,
     activeExecutionId: null,
     error: null,
@@ -80,7 +91,12 @@ export const createLiveAgentAdapter = ({
       ...state,
       ...patch,
       ...(patch.isExecuting === false || patch.activeSession
-        ? { toolActivity: [] }
+        ? {
+            toolActivity: [],
+            activityHistory: [],
+            executionStartedAt: null,
+            lastActivityAt: null,
+          }
         : {}),
     });
     listeners.forEach((listener) => {
@@ -113,19 +129,54 @@ export const createLiveAgentAdapter = ({
 
     switch (event.type) {
       case 'agent.toolStatus': {
-        const { callId, toolName, status } = event;
+        const { callId, toolName, status, summary } = event;
+        const now = Date.now();
+        const item: AgentToolActivity = {
+          callId,
+          toolName,
+          status,
+          ...(summary === undefined ? {} : { summary }),
+        };
         const running = state.toolActivity.filter(
           (call) => call.status === 'running' && call.callId !== callId,
         );
         // Short calls can finish between two paints. Keep the last result visible until the next call.
-        if (status === 'running' || running.length === 0)
-          running.push({ callId, toolName, status });
-        setState({ toolActivity: running });
+        if (status === 'running' || running.length === 0) running.push(item);
+
+        const existingIndex = state.activityHistory.findIndex(
+          (step) => step.callId === callId,
+        );
+        let nextHistory: AgentActivityStep[];
+        if (existingIndex >= 0) {
+          const existing = state.activityHistory[existingIndex];
+          nextHistory = state.activityHistory.map((step, index) =>
+            index === existingIndex
+              ? {
+                  ...step,
+                  status,
+                  ...(summary === undefined ? {} : { summary }),
+                  startedAt: existing?.startedAt ?? now,
+                  updatedAt: now,
+                }
+              : step,
+          );
+        } else {
+          nextHistory = [
+            ...state.activityHistory.slice(-39),
+            { ...item, startedAt: now, updatedAt: now },
+          ];
+        }
+        setState({
+          toolActivity: running,
+          activityHistory: nextHistory,
+          lastActivityAt: now,
+        });
         break;
       }
       case 'agent.textDelta':
         setState({
           streamingText: state.streamingText + event.text,
+          lastActivityAt: Date.now(),
         });
         break;
 
@@ -384,10 +435,15 @@ export const createLiveAgentAdapter = ({
     const active = readState().activeSession;
     if (active === null) return false;
     let targetSessionId = active.sessionId;
+    const startedAt = Date.now();
     setState({
       messages: [...readState().messages, { role: 'user', text: trimmed }],
       isExecuting: true,
       streamingText: '',
+      toolActivity: [],
+      activityHistory: [],
+      executionStartedAt: startedAt,
+      lastActivityAt: startedAt,
       error: null,
     });
     options?.onQueued?.();

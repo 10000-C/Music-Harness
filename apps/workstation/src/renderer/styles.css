@@ -2789,24 +2789,57 @@ select {
 /* Tool Activity Progress Card */
 .agent-progress {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin: 0 14px 12px;
   padding: 12px 13px;
   background: linear-gradient(
     135deg,
-    rgba(139, 124, 246, 0.11),
-    rgba(20, 24, 33, 0.92)
+    rgba(139, 124, 246, 0.12),
+    rgba(20, 24, 33, 0.94)
   );
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-md);
 }
 
+.agent-progress__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.agent-progress__timer {
+  padding: 1px 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.agent-progress__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .agent-progress__body {
-  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
   min-width: 0;
-  max-height: 24vh;
+  max-height: 22vh;
   overflow-y: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .agent-progress__headline,
@@ -2818,6 +2851,7 @@ select {
 }
 
 .agent-progress__headline {
+  min-width: 0;
   min-height: 22px;
   color: var(--accent-bright);
   font-weight: 600;
@@ -2858,16 +2892,31 @@ select {
 }
 
 .agent-progress__call {
-  margin-top: 8px;
   align-items: flex-start;
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 
+.agent-progress__call[data-status='succeeded'] {
+  color: var(--text-secondary);
+}
+
+.agent-progress__call-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.agent-progress__summary {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .agent-progress__call code {
   display: block;
-  margin-top: 2px;
-  color: var(--text-muted);
+  color: var(--text-faint);
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
