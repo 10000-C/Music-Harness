@@ -1,6 +1,7 @@
 import {
   TRACK_IDS,
   type SoundConfig,
+  type TrackId,
   type EffectChain,
 } from '@agent-music/contracts';
 import { channelForTrack } from '../../shared/track-instruments.js';
@@ -29,10 +30,17 @@ export interface StudioBlock {
   readonly stems: readonly Stem[];
 }
 
+export interface RenderOptions {
+  readonly maxFrames?: number;
+  readonly trackIds?: readonly TrackId[];
+  readonly includeEffects?: boolean;
+}
+
 export async function* renderStudioBlocks(
   midiBytes: Uint8Array,
   soundFont: ArrayBuffer,
   config?: SoundConfig,
+  options: RenderOptions = {},
 ): AsyncGenerator<StudioBlock, void> {
   const midi = parsePlaybackMidi(midiBytes);
   const scoreFrames = Math.ceil(WAV_RATE * midi.duration);
@@ -43,7 +51,9 @@ export async function* renderStudioBlocks(
     limit > MAX_WAV_FRAMES
   )
     throw new Error('Invalid WAV duration');
-  const tracks = TRACK_IDS.flatMap((id) => {
+  const selected = options.trackIds ?? TRACK_IDS;
+  const tracks = selected.flatMap((id) => {
+    if (options.includeEffects === false) return [];
     const effects = config?.tracks[id].effects;
     return effects?.some((effect) => !effect.bypass)
       ? [{ effects, channel: channelForTrack(id, config) }]
@@ -61,6 +71,15 @@ export async function* renderStudioBlocks(
     sequencer.loopCount = 0;
     sequencer.loadNewSongList([midi]);
     sequencer.play();
+    if (options.includeEffects === false)
+      synth.setSystemParameter('effectsEnabled', false);
+    for (const id of TRACK_IDS) {
+      if (!selected.includes(id))
+        synth.midiChannels[channelForTrack(id, config)]?.setSystemParameter(
+          'isMuted',
+          true,
+        );
+    }
     for (let offset = 0; offset < limit; offset += WAV_CHUNK_FRAMES) {
       const length = Math.min(WAV_CHUNK_FRAMES, limit - offset);
       const stem = (effects: EffectChain): Stem => ({
