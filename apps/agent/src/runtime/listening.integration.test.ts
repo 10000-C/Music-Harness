@@ -10,7 +10,7 @@ import {
 } from '@agent-music/contracts';
 import { MusicCoreMcpHttpServer } from '../../../workstation/src/core/mcp/music-core-mcp-server.js';
 import { P0_MCP_TOOL_NAMES } from '../../../workstation/src/core/mcp/music-core-tool-host.js';
-import { wavHeader } from '../../../workstation/src/shared/wav-format.js';
+import { encodeListeningMp3 } from '../../../workstation/src/renderer/core-client/listening-mp3.js';
 import { createAgentService, AgentSettingsStore } from '../index.js';
 import { startFakeResponses } from '../workflow/workflow-test-support.js';
 
@@ -69,14 +69,21 @@ it('delivers reference and candidate as native audio through the real CLI on new
   });
   const events: AgentEvent[] = [];
   const requested: unknown[] = [];
-  const wave = (sample: number) => {
-    const rate = sample === 1 ? 24000 : 44100;
-    const frames = sample === 1 ? 60 * rate : 4410;
-    return Buffer.concat([
-      wavHeader(frames, rate),
-      Buffer.alloc(frames * 4, sample),
-    ]).toString('base64');
-  };
+  async function recording(sampleRate: number, seconds: number) {
+    const samples = Int16Array.from(
+      { length: Math.round(sampleRate * seconds) * 2 },
+      (_, i) =>
+        Math.round(
+          16000 *
+            Math.sin((Math.floor(i / 2) * 2 * Math.PI * 440) / sampleRate),
+        ),
+    );
+    const blob = encodeListeningMp3({ sampleRate, channels: 2, samples });
+    return Buffer.from(await blob.arrayBuffer()).toString('base64');
+  }
+  const reference = await recording(24000, 60);
+  const candidate = await recording(44100, 0.1);
+  expect(reference.length).toBeLessThan(1_610_000);
   const emit = (event: AgentEvent) => {
     events.push(event);
     if (event.type !== 'agent.audio.request') return;
@@ -95,7 +102,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
           ? { ok: false, message: 'Past the end of the Candidate.' }
           : {
               ok: true,
-              wav: wave(request.source === 'reference' ? 1 : 2),
+              mp3: request.source === 'reference' ? reference : candidate,
               seconds: request.source === 'reference' ? 60 : 0.1,
               more: false,
             },
@@ -172,12 +179,12 @@ it('delivers reference and candidate as native audio through the real CLI on new
     expect(duplicate).toContain(first.sha256);
     expect(duplicate).not.toContain('renamed.wav');
     expect(duplicate).not.toContain('input_audio');
-    expect(JSON.stringify(events)).not.toContain('UklGR');
-    for (const sample of [1, 2]) {
-      const last = fake.requests[2 * sample - 1]?.input.at(-1);
-      expect(
-        JSON.stringify(last).includes('audio/wav;base64,' + wave(sample)),
-      ).toBe(true);
+    expect(JSON.stringify(events)).not.toContain(reference.slice(0, 64));
+    for (const [index, mp3] of [reference, candidate].entries()) {
+      const last = fake.requests[2 * index + 1]?.input.at(-1);
+      expect(JSON.stringify(last).includes('audio/mpeg;base64,' + mp3)).toBe(
+        true,
+      );
     }
     expect(
       events.filter((e) => e.type === 'agent.toolStatus').map((e) => e.status),

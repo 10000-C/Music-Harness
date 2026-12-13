@@ -57,7 +57,7 @@ export type ListeningRequest =
 export type ListeningClip =
   | {
       readonly ok: true;
-      readonly wav: string;
+      readonly mp3: string;
       readonly seconds: number;
       readonly more: boolean;
     }
@@ -333,7 +333,8 @@ export function isListeningRequest(value: unknown): value is ListeningRequest {
         value.durationSeconds <= 60))
   );
 }
-const maxClipBase64 = Math.ceil((44 + 60 * 44100 * 4) / 3) * 4;
+// 60 seconds at 192 kbps plus encoder delay and final frame padding.
+const maxClipBase64 = Math.ceil((61 * 192000) / 8 / 3) * 4;
 const isListeningClip = (v: unknown): v is ListeningClip =>
   isRecord(v) &&
   (v.ok === false
@@ -341,17 +342,20 @@ const isListeningClip = (v: unknown): v is ListeningClip =>
       typeof v.message === 'string' &&
       v.message.length <= 256
     : v.ok === true &&
-      hasOnlyAllowedKeys(v, ['ok', 'wav', 'seconds', 'more']) &&
+      hasOnlyAllowedKeys(v, ['ok', 'mp3', 'seconds', 'more']) &&
       typeof v.more === 'boolean' &&
       typeof v.seconds === 'number' &&
       v.seconds >= 0.025 &&
       v.seconds <= 60 &&
-      typeof v.wav === 'string' &&
-      v.wav.length <= maxClipBase64 &&
-      v.wav.length >= 64 &&
-      v.wav.length % 4 === 0 &&
-      v.wav.startsWith('UklGR') &&
-      /^[A-Za-z0-9+/]+={0,2}$/u.test(v.wav));
+      typeof v.mp3 === 'string' &&
+      v.mp3.length <= maxClipBase64 &&
+      v.mp3.length >= 64 &&
+      v.mp3.length % 4 === 0 &&
+      // The encoder starts with a raw Layer III frame (24 kHz mono/stereo or 44.1 kHz stereo), not an ID3 tag.
+      (v.mp3.startsWith('//Ok') ||
+        v.mp3.startsWith('//Pk') ||
+        v.mp3.startsWith('//uw')) &&
+      /^[A-Za-z0-9+/]+={0,2}$/u.test(v.mp3));
 
 export const isAgentCommand = (value: unknown): value is AgentCommand => {
   if (!isRecord(value) || !isCommandBase(value)) {
