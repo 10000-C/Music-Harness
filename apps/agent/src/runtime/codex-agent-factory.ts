@@ -132,8 +132,7 @@ const summarizeToolCall = (
       if (typeof tempo?.bpm === 'number')
         parts.push(`${String(tempo.bpm)} BPM`);
       const meter = args.meter as
-        | { numerator?: unknown; denominator?: unknown }
-        | undefined;
+        { numerator?: unknown; denominator?: unknown } | undefined;
       if (
         typeof meter?.numerator === 'number' &&
         typeof meter.denominator === 'number'
@@ -267,6 +266,8 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
         let started = false;
         let completed = false;
         const pendingAudio = new Set(listening?.sources);
+        // Permission to audition a Candidate is not a request to render it on every chat turn.
+        pendingAudio.delete('candidate');
         let reply: string | undefined;
         for await (const raw of run(turn, signal)) {
           const event = eventSchema.parse(raw);
@@ -381,7 +382,14 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                 result,
               });
             yield { ...activity, status: success ? 'succeeded' : 'failed' };
-            if (success) yield { type: 'tool', name, value: toolValue(result) };
+            if (success) {
+              if (
+                name === 'finishTask' &&
+                listening?.sources.includes('candidate')
+              )
+                pendingAudio.add('candidate');
+              yield { type: 'tool', name, value: toolValue(result) };
+            }
           }
         }
         if (signal.aborted) return { stopReason: 'cancelled' };

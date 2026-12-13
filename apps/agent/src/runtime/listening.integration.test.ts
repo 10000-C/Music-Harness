@@ -33,6 +33,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
     { text: 'candidate reviewed' },
     { code: 'text(typeof tools.mcp__listening__listen);' },
     { text: 'text only' },
+    { text: 'ordinary conversation' },
     { text: 'unverified reply' },
   ]);
   await new AgentSettingsStore(paths.settingsPath).write({
@@ -112,6 +113,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
       'reference',
       'candidate',
       null,
+      'candidate',
       'reference',
     ] as const) {
       const command = {
@@ -164,8 +166,13 @@ it('delivers reference and candidate as native audio through the real CLI on new
       events
         .filter((e) => e.type === 'agent.textDelta')
         .map((e) => e.text)
-        .slice(0, 2),
-    ).toEqual(['reference reviewed', 'candidate reviewed']);
+        .slice(0, 4),
+    ).toEqual([
+      'reference reviewed',
+      'candidate reviewed',
+      'text only',
+      'ordinary conversation',
+    ]);
     expect(JSON.stringify(fake.requests[5]?.input.at(-1))).toContain(
       'undefined',
     );

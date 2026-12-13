@@ -90,7 +90,7 @@ export const listeningInstructions = (sources: readonly ListeningSource[]) =>
       ? 'Listen to the attached recording with listen({source:"reference"}) before analyzing or transcribing it. Use Music Core for any requested edits.'
       : '',
     sources.includes('candidate')
-      ? 'Listen to the ready Candidate mix with listen({source:"candidate"}). For example listen({source:"candidate",trackIds:["track.bass"],startMeasure:2,endMeasure:4,includeEffects:false}) isolates bars 2 through 4 without effects. Use listSoundOptions for track IDs. When editing, do this after finishTask succeeds, before your final reply. Report what you hear and any remaining differences. Never apply the Candidate.'
+      ? 'You may audition a ready Candidate with listen({source:"candidate"}) when asked. Do not request audio for ordinary conversation. For example listen({source:"candidate",trackIds:["track.bass"],startMeasure:2,endMeasure:4,includeEffects:false}) isolates bars 2 through 4 without effects. Use listSoundOptions for track IDs. When editing, do this after finishTask succeeds, before your final reply. Report what you hear and any remaining differences. Never apply the Candidate.'
       : '',
   ]
     .filter(Boolean)
