@@ -28,7 +28,23 @@ import type {
   CandidateControlPort,
 } from '../candidate/index.js';
 
+import { createSkillLibrary } from './skill-library.js';
+
+const skills = createSkillLibrary();
+const skillId = z.string().min(1).max(80);
+export const skillToolSchemas = {
+  searchSkills: z.strictObject({ query: z.string().max(256).optional() }),
+  getSkill: z.strictObject({ skillId }),
+  getSkillReference: z.strictObject({
+    skillId,
+    referenceId: z.string().min(1).max(80),
+  }),
+};
+
 export const P0_MCP_TOOL_NAMES = [
+  'searchSkills',
+  'getSkill',
+  'getSkillReference',
   'getTaskContext',
   'getScopedComposition',
   'listEffectOptions',
@@ -217,6 +233,16 @@ export class MusicCoreToolHost {
   ): Promise<unknown> {
     void options;
     switch (name) {
+      case 'searchSkills':
+        return skills.searchSkills(
+          skillToolSchemas.searchSkills.parse(input).query,
+        );
+      case 'getSkill':
+        return skills.getSkill(skillToolSchemas.getSkill.parse(input).skillId);
+      case 'getSkillReference': {
+        const target = skillToolSchemas.getSkillReference.parse(input);
+        return skills.getSkillReference(target.skillId, target.referenceId);
+      }
       case 'getTaskContext': {
         const { taskId } = input as { readonly taskId: TaskId };
         return this.dependencies.agent.getTaskContext(taskId);

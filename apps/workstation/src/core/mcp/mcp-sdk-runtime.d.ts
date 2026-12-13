@@ -31,6 +31,7 @@ export declare class McpServer {
     config: {
       readonly description?: string;
       readonly inputSchema?: unknown;
+      readonly annotations?: { readonly readOnlyHint: boolean };
     },
     callback: (
       input: unknown,

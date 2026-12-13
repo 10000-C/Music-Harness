@@ -1,6 +1,7 @@
 export interface TestMcpTool {
   readonly name: string;
   readonly description?: string;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
   readonly inputSchema?: {
     readonly properties?: Readonly<Record<string, unknown>>;
     readonly required?: readonly string[];

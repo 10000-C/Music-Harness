@@ -23,6 +23,7 @@ import {
   type ProjectId,
 } from '@agent-music/contracts';
 import { z } from 'zod';
+import { SkillError } from './skill-library.js';
 
 import {
   CandidateError,
@@ -30,6 +31,7 @@ import {
 } from '../candidate/candidate-error.js';
 import {
   envelopeSchema,
+  skillToolSchemas,
   soundToolSchemas,
   type MusicCoreToolName,
 } from './music-core-tool-host.js';
@@ -101,7 +103,13 @@ const registerJsonTool = (
 ): void => {
   server.registerTool(
     name,
-    { description, inputSchema: schema },
+    {
+      description,
+      inputSchema: schema,
+      ...(Object.hasOwn(skillToolSchemas, name)
+        ? { annotations: { readOnlyHint: true } }
+        : {}),
+    },
     async (input, extra) => {
       const parsedInput = schema.parse(input);
       try {
@@ -109,6 +117,8 @@ const registerJsonTool = (
           await host.call(name, parsedInput, { signal: extra.signal }),
         );
       } catch (error) {
+        if (error instanceof SkillError)
+          return toolResult({ code: error.code, message: error.message }, true);
         return toolResult(candidateErrorPayload(error), true);
       }
     },
@@ -120,6 +130,27 @@ const registerTools = (
   host: MusicCoreToolInvoker,
   resolveProjectId: () => ProjectId | undefined,
 ): void => {
+  registerJsonTool(
+    server,
+    host,
+    'searchSkills',
+    'Optional read-only search for music arranging skills. Use English or Chinese keywords, or omit query to list all. Returns metadata only. No project or task needed.',
+    skillToolSchemas.searchSkills,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'getSkill',
+    'Read a workflow and reference IDs using a skillId from searchSkills. This is optional advice, not authorization to edit.',
+    skillToolSchemas.getSkill,
+  );
+  registerJsonTool(
+    server,
+    host,
+    'getSkillReference',
+    'Read one detailed music guide by skillId and referenceId from getSkill. Use only when more detail is useful. IDs are not paths.',
+    skillToolSchemas.getSkillReference,
+  );
   registerJsonTool(
     server,
     host,
