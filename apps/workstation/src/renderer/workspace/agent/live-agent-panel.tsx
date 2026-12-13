@@ -8,6 +8,7 @@ import { StopIcon } from '@phosphor-icons/react/Stop';
 import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 
+import type { AudioSelection } from '../../core-client/audio-assets.js';
 import { useAudioDraft } from './audio-draft.js';
 
 const toolLabels: Readonly<Record<string, string>> = {
@@ -56,7 +57,7 @@ interface LiveAgentPanelProps {
   readonly savingSound?: boolean;
   readonly onPromptChange: (value: string) => void;
   readonly onSendMessage: (
-    reference: File | undefined,
+    selection: AudioSelection,
     queued: () => void,
   ) => void;
   readonly onCancel: () => void;
@@ -79,17 +80,21 @@ export const LiveAgentPanel = ({
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const progressBodyRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
-  const audio = useAudioDraft();
+  const messages = state?.messages ?? [];
+  const audio = useAudioDraft(messages);
   const canSend =
     projectOpen &&
     !savingSound &&
     !isExecuting &&
     !audio.blocked &&
-    Boolean(prompt.trim().length || audio.reference);
+    Boolean(
+      prompt.trim().length ||
+      audio.selection.upload !== undefined ||
+      audio.selection.mentions.length,
+    );
   const send = () => {
-    if (canSend) onSendMessage(audio.reference, audio.queued);
+    if (canSend) onSendMessage(audio.selection, audio.queued);
   };
-  const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
   const error = state?.error ?? null;
   const activeSession = state?.activeSession ?? null;

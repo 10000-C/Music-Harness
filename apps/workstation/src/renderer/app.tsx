@@ -54,6 +54,10 @@ import {
   type CurrentExportAdapter,
 } from './export/index.js';
 import { CompetitionAgentPanel } from './workspace/agent/competition-agent-panel.js';
+import {
+  audioPrompt,
+  type AudioSelection,
+} from './core-client/audio-assets.js';
 import { LiveAgentPanel } from './workspace/agent/live-agent-panel.js';
 import type { AgentSessionId } from '@agent-music/contracts';
 import { ArrangementMap } from './workspace/arrangement-map.js';
@@ -1183,19 +1187,10 @@ const LiveProjectWorkspace = () => {
   const { confirmLeave } = review;
 
   const handleSendAgentMessage = useCallback(
-    (reference: File | undefined, queued: () => void) => {
+    (selection: AudioSelection, queued: () => void) => {
       const draftPrompt = agentPrompt;
-      const request = [
-        reference
-          ? `[Reference audio: ${reference.name.replace(/[\r\n]/gu, ' ')}]`
-          : '',
-        draftPrompt.trim() ||
-          (reference
-            ? 'Analyze this recording without editing the project.'
-            : ''),
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const request = audioPrompt(draftPrompt, selection);
+      const { upload, mentions } = selection;
       if (!request || sendingAgentMessage.current || !confirmLeave()) return;
       const adapter = agentAdapter.current;
       if (adapter === null) return;
@@ -1209,11 +1204,13 @@ const LiveProjectWorkspace = () => {
       sendingAgentMessage.current = true;
       void adapter
         .sendMessage(request, taskContext, {
+          ...(upload ? { audioAsset: upload.asset } : {}),
+          mentionsHistory: mentions.length > 0,
           audio: {
             ...(agentSettings?.candidateListening && project?.state === 'ready'
               ? { currentRevision: project.currentRevision }
               : {}),
-            ...(reference ? { reference } : {}),
+            ...(upload ? { reference: upload.file } : {}),
           },
           onQueued: () => {
             queued();
