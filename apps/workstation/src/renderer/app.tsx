@@ -8,7 +8,7 @@ import {
   type RendererTimelineViewModel as TimelineViewModel,
   type TrackId,
 } from './b-contracts/index.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CommandResult } from '../shared/shell-contracts.js';
 import type {
   OpenedProject,
@@ -57,6 +57,7 @@ import { CompetitionAgentPanel } from './workspace/agent/competition-agent-panel
 import { LiveAgentPanel } from './workspace/agent/live-agent-panel.js';
 import type { AgentSessionId } from '@agent-music/contracts';
 import { ArrangementMap } from './workspace/arrangement-map.js';
+import { BuildingStage } from './workspace/building-stage.js';
 import { CandidateStage } from './workspace/candidate-stage.js';
 import { ScopeExtensionStage } from './workspace/scope-extension-stage.js';
 import { GenerationPlanStage } from './workspace/generation-plan-stage.js';
@@ -876,6 +877,7 @@ const LiveProjectWorkspace = () => {
   const [focusedTrackId, setFocusedTrackId] = useState<TrackId>('track.guitar');
   const [candidateState, setCandidateState] =
     useState<LiveCandidateState | null>(null);
+  const [viewLiveDraft, setViewLiveDraft] = useState(true);
   const candidateAdapter = useRef<LiveCandidateAdapter | null>(null);
   const [generationPlanState, setGenerationPlanState] =
     useState<LiveGenerationPlanState | null>(null);
@@ -1503,6 +1505,36 @@ const LiveProjectWorkspace = () => {
     timeline === null || playback === null
       ? 0
       : secondsAtTick(timeline, playback.positionTick);
+  const liveDraft = candidateState?.liveDraftPreview ?? null;
+  const isBuildingCandidate = candidateState?.status === 'building';
+  const liveDraftTimeline = useMemo(
+    () =>
+      liveDraft === null
+        ? null
+        : createCurrentPlaybackViewModel(
+            liveDraft.revision,
+            liveDraft.timeline,
+            liveDraft.compilation,
+          ),
+    [liveDraft],
+  );
+  const showingLiveDraft =
+    isBuildingCandidate && viewLiveDraft && liveDraftTimeline !== null;
+  const displayedTimeline = showingLiveDraft ? liveDraftTimeline : timeline;
+  const highlightedTrackIds = useMemo(
+    () =>
+      showingLiveDraft && liveDraft !== null
+        ? new Set(liveDraft.changedTrackIds)
+        : undefined,
+    [showingLiveDraft, liveDraft],
+  );
+
+  useEffect(() => {
+    if (!isBuildingCandidate) {
+      setViewLiveDraft(true);
+    }
+  }, [isBuildingCandidate]);
+
   const generationPlan = generationPlanState?.operation ?? null;
   const pendingGenerationPlan =
     generationPlan !== null && generationPlan.state === 'pending'
@@ -1866,6 +1898,18 @@ const LiveProjectWorkspace = () => {
                       })();
                     }}
                   />
+                ) : candidateState?.status === 'building' ? (
+                  <BuildingStage
+                    actionLabel={liveDraft?.actionLabel ?? null}
+                    hasLiveDraft={liveDraftTimeline !== null}
+                    viewingLiveDraft={showingLiveDraft}
+                    onViewCurrent={() => {
+                      setViewLiveDraft(false);
+                    }}
+                    onViewLiveDraft={() => {
+                      setViewLiveDraft(true);
+                    }}
+                  />
                 ) : candidateState?.status === 'ready' ? (
                   <CandidateStage
                     title="Candidate ready to review"
@@ -1917,15 +1961,17 @@ const LiveProjectWorkspace = () => {
                       </button>
                     </div>
                   )}
-                {timeline !== null && playback !== null ? (
+                {displayedTimeline !== null && playback !== null ? (
                   <>
                     <ArrangementMap
                       sounds={review.sounds}
-                      timeline={timeline}
+                      timeline={displayedTimeline}
                       playbackTick={playback.positionTick}
                       focusedTrackId={focusedTrackId}
                       mutedTrackIds={mutedTrackIds}
                       soloTrackIds={soloTrackIds}
+                      highlightedTrackIds={highlightedTrackIds}
+                      liveDraftMode={showingLiveDraft}
                       onFocusTrack={setFocusedTrackId}
                       onToggleMute={(trackId) =>
                         void sendPlayback({
