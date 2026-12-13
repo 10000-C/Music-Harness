@@ -9,7 +9,6 @@ import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 
 import { useAudioDraft } from './audio-draft.js';
-import type { AudioDraft } from '../../core-client/listening.js';
 
 const toolLabels: Readonly<Record<string, string>> = {
   listen: 'Listen to audio',
@@ -56,7 +55,10 @@ interface LiveAgentPanelProps {
   readonly projectOpen: boolean;
   readonly savingSound?: boolean;
   readonly onPromptChange: (value: string) => void;
-  readonly onSendMessage: (audio: AudioDraft, queued: () => void) => void;
+  readonly onSendMessage: (
+    reference: File | undefined,
+    queued: () => void,
+  ) => void;
   readonly onCancel: () => void;
   readonly onCreateSession: () => void;
   readonly onSelectSession: (sessionId: AgentSessionId) => void;
@@ -83,13 +85,9 @@ export const LiveAgentPanel = ({
     !savingSound &&
     !isExecuting &&
     !audio.blocked &&
-    Boolean(
-      prompt.trim().length ||
-      audio.draft.reference !== undefined ||
-      audio.draft.candidate,
-    );
+    Boolean(prompt.trim().length || audio.reference);
   const send = () => {
-    if (canSend) onSendMessage(audio.draft, audio.queued);
+    if (canSend) onSendMessage(audio.reference, audio.queued);
   };
   const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
@@ -101,8 +99,7 @@ export const LiveAgentPanel = ({
   const executionStartedAt = state?.executionStartedAt ?? null;
   const lastActivityAt = state?.lastActivityAt ?? null;
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const visibleSteps =
-    activityHistory.length > 0 ? activityHistory : activity;
+  const visibleSteps = activityHistory.length > 0 ? activityHistory : activity;
   const usingTools = visibleSteps.some((call) => call.status === 'running');
   const completedSteps = visibleSteps.filter(
     (call) => call.status === 'succeeded',

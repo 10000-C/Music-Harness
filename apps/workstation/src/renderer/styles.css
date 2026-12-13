@@ -3048,19 +3048,10 @@ select {
   grid-template-columns: minmax(0, 1fr);
 }
 .audio-draft__tools,
-.audio-draft label,
 .audio-draft button {
   display: flex;
   align-items: center;
   gap: 5px;
-}
-.audio-draft label {
-  margin-left: auto;
-  cursor: pointer;
-}
-.audio-draft input {
-  accent-color: var(--accent);
-  margin: 0;
 }
 .audio-draft button {
   border: 1px solid var(--border-default);
@@ -3813,6 +3804,26 @@ select {
 .settings-form__input-with-icon .settings-icon {
   position: absolute;
   right: 4px;
+}
+
+.settings-dialog__listening {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 18px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.settings-dialog__listening input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.settings-dialog__listening small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
 }
 
 .settings-dialog__privacy {

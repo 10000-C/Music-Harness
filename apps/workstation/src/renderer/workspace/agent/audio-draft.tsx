@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { PaperclipIcon } from '@phosphor-icons/react/Paperclip';
 import { XIcon } from '@phosphor-icons/react/X';
-import type { AudioDraft } from '../../core-client/listening.js';
 
 const formats = '.wav,.mp3,.m4a,.ogg,.webm';
 const allowed = formats.split(',');
@@ -15,7 +14,6 @@ export function useAudioDraft() {
   const [attachment, setAttachment] = useState<Attachment>();
   const [recent, setRecent] = useState<File>();
   const [ready, setReady] = useState(false);
-  const [candidate, setCandidate] = useState(false);
   const [error, setError] = useState('');
   useEffect(
     () => () => {
@@ -47,12 +45,8 @@ export function useAudioDraft() {
     }
     select(event.dataTransfer.files[0]);
   }
-  const draft: AudioDraft = {
-    candidate,
-    ...(attachment ? { reference: attachment.file } : {}),
-  };
   return {
-    draft,
+    reference: attachment?.file,
     drop,
     blocked: Boolean(error) || (!!attachment && !ready),
     queued: () => {
@@ -60,7 +54,6 @@ export function useAudioDraft() {
         setRecent(attachment.file);
         select();
       }
-      setCandidate(false);
     },
     controls: (
       <div className="audio-draft">
@@ -96,16 +89,6 @@ export function useAudioDraft() {
               Reuse
             </button>
           )}
-          <label title="Allow the model to request a mix of the ready Candidate this turn">
-            <input
-              type="checkbox"
-              checked={candidate}
-              onChange={(event) => {
-                setCandidate(event.target.checked);
-              }}
-            />{' '}
-            Hear Candidate
-          </label>
         </div>
         {attachment && (
           <div className="audio-draft__preview">
@@ -150,7 +133,7 @@ export function useAudioDraft() {
             </button>
           </div>
         ) : (
-          (attachment !== undefined || candidate) && (
+          attachment && (
             <small>
               Selected audio can be sent to your model provider and retained in
               chat history.
