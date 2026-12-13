@@ -12,8 +12,7 @@ import { useAudioDraft } from './audio-draft.js';
 import type { AudioDraft } from '../../core-client/listening.js';
 
 const toolLabels: Readonly<Record<string, string>> = {
-  listenReference: 'Listen to reference audio',
-  listenCandidate: 'Render and listen to Candidate',
+  listen: 'Listen to audio',
   searchSkills: 'Find arranging skills',
   getSkill: 'Read arranging workflow',
   getSkillReference: 'Read style guide',

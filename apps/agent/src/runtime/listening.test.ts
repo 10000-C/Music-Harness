@@ -64,8 +64,7 @@ it('ignores replies from other executions and cancels the pending audio read', a
   const controller = new AbortController();
   const result = port.read(
     randomUUID() as AgentExecutionId,
-    'candidate',
-    1,
+    { source: 'candidate', startSeconds: 1 },
     controller.signal,
   );
   const event = events[0];

@@ -152,8 +152,7 @@ export type AgentEvent =
   | (AgentEventBase & {
       readonly type: 'agent.audio.request';
       readonly clipId: string;
-      readonly source: ListeningSource;
-      readonly startSeconds: number;
+      readonly request: ListeningRequest;
     })
   | (AgentEventBase & AgentToolActivity & { readonly type: 'agent.toolStatus' })
   | (AgentEventBase & {
@@ -481,14 +480,10 @@ export const isAgentEvent = (value: unknown): value is AgentEvent => {
           'sessionId',
           'executionId',
           'clipId',
-          'source',
-          'startSeconds',
+          'request',
         ]) &&
         isUuid(value.clipId) &&
-        isListeningSource(value.source) &&
-        typeof value.startSeconds === 'number' &&
-        value.startSeconds >= 0 &&
-        value.startSeconds <= 1200
+        isListeningRequest(value.request)
       );
     case 'agent.toolStatus':
       return (

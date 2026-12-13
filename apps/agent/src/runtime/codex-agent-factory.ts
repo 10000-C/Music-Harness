@@ -1,3 +1,4 @@
+import { isListeningRequest } from '@agent-music/contracts';
 import { join, dirname } from 'node:path';
 import { z } from 'zod';
 import type {
@@ -351,10 +352,8 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
               // Codex replaces large audio blocks with truncated text in CLI events, not in the model input.
               const success =
                 status === 'completed' && result != null && !omitted;
-              if (success)
-                pendingAudio.delete(
-                  name === 'listenReference' ? 'reference' : 'candidate',
-                );
+              if (success && isListeningRequest(tool.data.arguments))
+                pendingAudio.delete(tool.data.arguments.source);
               if (context)
                 diagnostics.record({
                   type: 'tool.call.ended',

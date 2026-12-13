@@ -197,11 +197,8 @@ export function prepareListening(
   if (draft.candidate) sources.push('candidate');
   let decoded: Promise<AudioBuffer> | undefined;
   let rendering = false;
-  async function read({
-    source,
-    startSeconds,
-  }: Request): Promise<ListeningClip> {
-    if (source === 'reference' && draft.reference) {
+  async function read(request: ListeningRequest): Promise<ListeningClip> {
+    if (request.source === 'reference' && draft.reference) {
       decoded ??= draft.reference
         .arrayBuffer()
         .then((bytes) =>
@@ -210,21 +207,16 @@ export function prepareListening(
       const audio = await decoded;
       if (audio.numberOfChannels > 2 || audio.duration > 1200)
         return unavailable('Use a mono or stereo recording up to 20 minutes.');
-      return referenceClip(audio, { source, startSeconds });
+      return referenceClip(audio, request);
     }
-    if (source === 'candidate' && draft.candidate) {
+    if (request.source === 'candidate' && draft.candidate) {
       if (rendering)
         return unavailable(
           'Already rendering a Candidate. Request one clip at a time.',
         );
       rendering = true;
       try {
-        return await candidateClip(
-          bridge,
-          projectId,
-          { source, startSeconds },
-          signal,
-        );
+        return await candidateClip(bridge, projectId, request, signal);
       } finally {
         rendering = false;
       }
@@ -237,7 +229,7 @@ export function prepareListening(
       controller.abort();
     },
     async respond(request: Request) {
-      const result = await read(request).catch(() =>
+      const result = await read(request.request).catch(() =>
         unavailable(
           'Could not decode or render this audio. Try a shorter WAV or MP3.',
         ),

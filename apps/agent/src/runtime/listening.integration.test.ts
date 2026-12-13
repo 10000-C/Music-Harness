@@ -24,14 +24,14 @@ it('delivers reference and candidate as native audio through the real CLI on new
   };
   const fake = await startFakeResponses([
     {
-      code: 'const r=await tools.mcp__listening__listenReference({}); audio(r.content[0]);',
+      code: 'const r=await tools.mcp__listening__listen({source:"reference"}); audio(r.content[0]);',
     },
     { text: 'reference reviewed' },
     {
-      code: 'const r=await tools.mcp__listening__listenCandidate({startSeconds:4}); audio(r.content[0]); const end=await tools.mcp__listening__listenCandidate({startSeconds:600}); text(end.content[0].text);',
+      code: 'const r=await tools.mcp__listening__listen({source:"candidate",startMeasure:2,endMeasure:4,includeEffects:false,trackIds:["track.bass","track.keys"]}); audio(r.content[0]); const end=await tools.mcp__listening__listen({source:"candidate",startSeconds:600}); text(end.content[0].text);',
     },
     { text: 'candidate reviewed' },
-    { code: 'text(typeof tools.mcp__listening__listenCandidate);' },
+    { code: 'text(typeof tools.mcp__listening__listen);' },
     { text: 'text only' },
     { text: 'unverified reply' },
   ]);
@@ -66,7 +66,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
     },
   });
   const events: AgentEvent[] = [];
-  const requested: string[] = [];
+  const requested: unknown[] = [];
   const wave = (sample: number) => {
     const rate = sample === 1 ? 24000 : 44100;
     const frames = sample === 1 ? 60 * rate : 4410;
@@ -78,7 +78,8 @@ it('delivers reference and candidate as native audio through the real CLI on new
   const emit = (event: AgentEvent) => {
     events.push(event);
     if (event.type !== 'agent.audio.request') return;
-    requested.push(`${event.source}:${String(event.startSeconds)}`);
+    const { request } = event;
+    requested.push(request);
     const { sessionId, executionId, clipId } = event;
     const reply = {
       type: 'agent.audio.reply',
@@ -88,12 +89,12 @@ it('delivers reference and candidate as native audio through the real CLI on new
       executionId,
       clipId,
       clip:
-        event.startSeconds === 600
+        'startSeconds' in request && request.startSeconds === 600
           ? { ok: false, message: 'Past the end of the Candidate.' }
           : {
               ok: true,
-              wav: wave(event.source === 'reference' ? 1 : 2),
-              seconds: event.source === 'reference' ? 60 : 0.1,
+              wav: wave(request.source === 'reference' ? 1 : 2),
+              seconds: request.source === 'reference' ? 60 : 0.1,
               more: false,
             },
     };
@@ -130,7 +131,17 @@ it('delivers reference and candidate as native audio through the real CLI on new
       type: 'agent.textDelta',
       text: 'Audio not retrieved this turn: reference.\n\nunverified reply',
     });
-    expect(requested).toEqual(['reference:0', 'candidate:4', 'candidate:600']);
+    expect(requested).toEqual([
+      { source: 'reference' },
+      {
+        source: 'candidate',
+        startMeasure: 2,
+        endMeasure: 4,
+        includeEffects: false,
+        trackIds: ['track.bass', 'track.keys'],
+      },
+      { source: 'candidate', startSeconds: 600 },
+    ]);
     expect(events.every(isAgentEvent)).toBe(true);
     expect(JSON.stringify(events)).not.toContain('UklGR');
     for (const sample of [1, 2]) {
