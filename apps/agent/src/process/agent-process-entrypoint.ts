@@ -88,7 +88,11 @@ export class AgentProcessEntrypoint {
   }
 
   private async handleAgentCommand(command: AgentCommand): Promise<void> {
-    this.logger.info('agent command received', { command });
+    const logged =
+      command.type === 'agent.audio.reply'
+        ? { type: command.type, requestId: command.requestId }
+        : command;
+    this.logger.info('agent command received', { command: logged });
     try {
       const result = await this.service.handle(command, (event) => {
         this.emit({ type: 'agent.process.agentEvent', event });
@@ -109,7 +113,7 @@ export class AgentProcessEntrypoint {
       // cause only survives in the log.
       this.logger.error('agent command failed', {
         requestId: command.requestId,
-        command,
+        command: logged,
         exposedCode: isSafeCommandError(error)
           ? error.code
           : 'AGENT_COMMAND_FAILED',

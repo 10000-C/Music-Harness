@@ -27,7 +27,24 @@ interface AgentCommandBase {
   readonly projectId: ProjectId;
 }
 
+export type ListeningSource = 'reference' | 'candidate';
+export type ListeningClip =
+  | {
+      readonly ok: true;
+      readonly wav: string;
+      readonly seconds: number;
+      readonly more: boolean;
+    }
+  | { readonly ok: false; readonly message: string };
+
 export type AgentCommand =
+  | (AgentCommandBase & {
+      readonly type: 'agent.audio.reply';
+      readonly clipId: string;
+      readonly executionId: AgentExecutionId;
+      readonly sessionId: AgentSessionId;
+      readonly clip: ListeningClip;
+    })
   | (AgentCommandBase & {
       readonly type: 'agent.session.list';
     })
@@ -43,6 +60,7 @@ export type AgentCommand =
     })
   | (AgentCommandBase & {
       readonly type: 'agent.message.send';
+      readonly listen?: readonly ListeningSource[];
       readonly sessionId: AgentSessionId;
       readonly task?: {
         readonly taskId: TaskId;
@@ -58,6 +76,7 @@ export type AgentCommand =
     });
 
 export type AgentCommandResult =
+  | { readonly type: 'agent.audio.received'; readonly requestId: string }
   | {
       readonly type: 'agent.session.listed';
       readonly requestId: string;
@@ -110,6 +129,12 @@ export interface AgentToolActivity {
 }
 
 export type AgentEvent =
+  | (AgentEventBase & {
+      readonly type: 'agent.audio.request';
+      readonly clipId: string;
+      readonly source: ListeningSource;
+      readonly startSeconds: number;
+    })
   | (AgentEventBase & AgentToolActivity & { readonly type: 'agent.toolStatus' })
   | (AgentEventBase & {
       readonly type: 'agent.textDelta';
@@ -223,6 +248,28 @@ const isCommandBase = (
   readonly projectId: ProjectId;
 } => isNonEmptyString(value.requestId) && isUuid(value.projectId);
 
+const isListeningSource = (v: unknown): v is ListeningSource =>
+  v === 'reference' || v === 'candidate';
+const maxClipBase64 = Math.ceil((44 + 60 * 44100 * 4) / 3) * 4;
+const isListeningClip = (v: unknown): v is ListeningClip =>
+  isRecord(v) &&
+  (v.ok === false
+    ? hasOnlyAllowedKeys(v, ['ok', 'message']) &&
+      typeof v.message === 'string' &&
+      v.message.length <= 256
+    : v.ok === true &&
+      hasOnlyAllowedKeys(v, ['ok', 'wav', 'seconds', 'more']) &&
+      typeof v.more === 'boolean' &&
+      typeof v.seconds === 'number' &&
+      v.seconds >= 0.025 &&
+      v.seconds <= 60 &&
+      typeof v.wav === 'string' &&
+      v.wav.length <= maxClipBase64 &&
+      v.wav.length >= 64 &&
+      v.wav.length % 4 === 0 &&
+      v.wav.startsWith('UklGR') &&
+      /^[A-Za-z0-9+/]+={0,2}$/u.test(v.wav));
+
 export const isAgentCommand = (value: unknown): value is AgentCommand => {
   if (!isRecord(value) || !isCommandBase(value)) {
     return false;
@@ -244,13 +291,35 @@ export const isAgentCommand = (value: unknown): value is AgentCommand => {
           'sessionId',
         ]) && isUuid(value.sessionId)
       );
+    case 'agent.audio.reply':
+      return (
+        hasOnlyAllowedKeys(value, [
+          'type',
+          'requestId',
+          'projectId',
+          'executionId',
+          'sessionId',
+          'clipId',
+          'clip',
+        ]) &&
+        isUuid(value.executionId) &&
+        isUuid(value.sessionId) &&
+        isUuid(value.clipId) &&
+        isListeningClip(value.clip)
+      );
     case 'agent.message.send':
       return (
         hasOnlyAllowedKeys(
           value,
           ['type', 'requestId', 'projectId', 'sessionId', 'text'],
-          ['task'],
+          ['task', 'listen'],
         ) &&
+        (value.listen === undefined ||
+          (Array.isArray(value.listen) &&
+            value.listen.length >= 1 &&
+            value.listen.length <= 2 &&
+            value.listen.every(isListeningSource) &&
+            new Set(value.listen).size === value.listen.length)) &&
         isUuid(value.sessionId) &&
         (value.task === undefined ||
           (isRecord(value.task) &&
@@ -311,6 +380,7 @@ export const isAgentCommandResult = (
         hasOnlyAllowedKeys(value, ['type', 'requestId', 'executionId']) &&
         isUuid(value.executionId)
       );
+    case 'agent.audio.received':
     case 'agent.execution.cancelAccepted':
       return hasOnlyAllowedKeys(value, ['type', 'requestId']);
     case 'agent.execution.stateReported':
@@ -340,6 +410,23 @@ export const isAgentEvent = (value: unknown): value is AgentEvent => {
   }
 
   switch (value.type) {
+    case 'agent.audio.request':
+      return (
+        hasOnlyAllowedKeys(value, [
+          'type',
+          'projectId',
+          'sessionId',
+          'executionId',
+          'clipId',
+          'source',
+          'startSeconds',
+        ]) &&
+        isUuid(value.clipId) &&
+        isListeningSource(value.source) &&
+        typeof value.startSeconds === 'number' &&
+        value.startSeconds >= 0 &&
+        value.startSeconds <= 1200
+      );
     case 'agent.toolStatus':
       return (
         hasOnlyAllowedKeys(

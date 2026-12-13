@@ -20,6 +20,8 @@ export {
 } from './domain.js';
 
 export type {
+  ListeningSource,
+  ListeningClip,
   AgentCommand,
   AgentCommandResult,
   AgentConversationMessage,
