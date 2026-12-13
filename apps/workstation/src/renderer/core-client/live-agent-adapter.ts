@@ -1,5 +1,6 @@
 import type {
   AgentConversationMessage,
+  AudioAsset,
   AgentEvent,
   AgentExecutionId,
   AgentSessionId,
@@ -17,6 +18,8 @@ import { prepareListening, type AudioDraft } from './listening.js';
 interface SendOptions {
   readonly onQueued?: () => void;
   readonly audio?: AudioDraft;
+  readonly audioAsset?: AudioAsset;
+  readonly mentionsHistory?: boolean;
 }
 
 export interface AgentActivityStep extends AgentToolActivity {
@@ -88,6 +91,7 @@ export const createLiveAgentAdapter = ({
   const settledWaiters = new Set<() => void>();
   const earlyExecutionEvents: AgentEvent[] = [];
   let disposed = false;
+  let retrieved: AudioAsset | undefined;
   let listening: ReturnType<typeof prepareListening> | undefined;
   let initializePromise: Promise<void> | null = null;
   const readState = (): LiveAgentState => state;
@@ -96,6 +100,7 @@ export const createLiveAgentAdapter = ({
   const setState = (patch: Partial<LiveAgentState>): void => {
     if (isDisposed()) return;
     if (patch.isExecuting === false) {
+      retrieved = undefined;
       listening?.dispose();
       listening = undefined;
     }
@@ -197,6 +202,7 @@ export const createLiveAgentAdapter = ({
         break;
       }
       case 'agent.textDelta':
+        if (event.audioAsset) retrieved = event.audioAsset;
         setState({
           streamingText: state.streamingText + event.text,
           lastActivityAt: Date.now(),
@@ -209,7 +215,11 @@ export const createLiveAgentAdapter = ({
           finishedText.length > 0
             ? [
                 ...state.messages,
-                { role: 'assistant' as const, text: finishedText },
+                {
+                  role: 'assistant' as const,
+                  text: finishedText,
+                  ...(retrieved ? { audioAsset: retrieved } : {}),
+                },
               ]
             : state.messages;
         setState({
@@ -483,6 +493,7 @@ export const createLiveAgentAdapter = ({
         sessionId,
         text: trimmed,
         ...(sources?.length ? { listen: sources } : {}),
+        ...(options?.audioAsset ? { audioAsset: options.audioAsset } : {}),
         ...(task !== undefined ? { task } : {}),
       });
 
@@ -503,6 +514,10 @@ export const createLiveAgentAdapter = ({
           setState({ activeSession: reopen.result.session });
           outcome = await dispatchSend(targetSessionId);
         } else {
+          if (options?.mentionsHistory)
+            throw new Error(
+              'Cannot move recording mentions into another chat. Reopen the original chat.',
+            );
           const recreated = await bridge.dispatchAgent({
             type: 'agent.session.create',
             requestId: createRequestId('recreate'),

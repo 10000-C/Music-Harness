@@ -1002,3 +1002,63 @@ it('shares one decode across excerpts, releases at the end and can replay the or
     vi.unstubAllGlobals();
   }
 });
+
+it('indexes retrieved recordings on completion and never grants reference access for a mention', async () => {
+  const { bridge, dispatchAgent, emit } = createFakeBridge();
+  const asset = { name: 'loop.wav', sha256: 'a'.repeat(64) };
+  dispatchAgent
+    .mockResolvedValueOnce({
+      ok: true,
+      result: {
+        type: 'agent.session.active',
+        session: { sessionId, projectId, createdAt: '2026-12-13' },
+        messages: [],
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      result: { type: 'agent.session.listed', sessions: [] },
+    })
+    .mockResolvedValue({
+      ok: true,
+      result: { type: 'agent.message.accepted', executionId },
+    });
+  const adapter = createLiveAgentAdapter({ projectId, bridge });
+  await adapter.initialize();
+  await adapter.sendMessage('listen', undefined, {
+    audio: { reference: new File(['a'], 'loop.wav') },
+    audioAsset: asset,
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).toMatchObject({
+    audioAsset: asset,
+    listen: ['reference'],
+  });
+  emit({
+    type: 'agent.textDelta',
+    sessionId,
+    projectId,
+    executionId,
+    text: 'Done',
+    audioAsset: asset,
+  });
+  emit({ type: 'agent.executionCompleted', sessionId, projectId, executionId });
+  expect(adapter.getState().messages.at(-1)?.audioAsset).toEqual(asset);
+  await adapter.sendMessage('mention', undefined, {
+    audio: { currentRevision: 'rev' },
+    mentionsHistory: true,
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).toMatchObject({
+    listen: ['current', 'candidate'],
+  });
+  expect(dispatchAgent.mock.calls.at(-1)?.[0]).not.toHaveProperty('audioAsset');
+  emit({
+    type: 'agent.textDelta',
+    sessionId,
+    projectId,
+    executionId,
+    text: 'Another reply',
+  });
+  emit({ type: 'agent.executionCompleted', sessionId, projectId, executionId });
+  expect(adapter.getState().messages.at(-1)).not.toHaveProperty('audioAsset');
+  adapter.dispose();
+});
