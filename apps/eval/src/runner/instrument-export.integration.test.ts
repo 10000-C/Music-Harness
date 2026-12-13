@@ -103,10 +103,23 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     await button('Save as candidate').click();
     await page.getByText('Candidate · Preview', { exact: true }).waitFor();
     await button('Apply to Current').click();
+    const composer = page.getByRole('textbox', {
+      name: 'Message Music Harness',
+    });
+    expect(await composer.isEnabled()).toBe(true);
+    await composer.click();
+    await page.keyboard.insertText('Keep this groove');
     await page.getByText('Current · Clean', { exact: true }).waitFor();
     await page
       .getByRole('button', { name: 'Choose preset: Room Kit', disabled: false })
       .waitFor();
+    expect(await composer.evaluate((el) => document.activeElement === el)).toBe(
+      true,
+    );
+    await page.keyboard.insertText(' and add bass.');
+    expect(await composer.inputValue()).toBe('Keep this groove and add bass.');
+    expect(await button('Send musical request').isEnabled()).toBe(true);
+    await composer.clear();
     const after = await driver.current();
     expect(after.soundConfig?.tracks['track.drums']).toMatchObject({
       presetId: 'room-kit',

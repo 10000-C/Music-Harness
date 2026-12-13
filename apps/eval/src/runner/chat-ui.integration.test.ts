@@ -73,9 +73,25 @@ it('shows MCP progress and lets the user audition, switch and discard the genera
         .first()
         .evaluate((el) => getComputedStyle(el).animationName),
     ).toBe('none');
+    // Core has staged the music, but Codex has not yet sent its final reply.
+    await page.getByRole('button', { name: 'Apply to Current' }).waitFor();
+    expect(await composer.isEnabled()).toBe(true);
+    await composer.click();
+    await page.keyboard.insertText('下一段加一点吉他');
+    await page.keyboard.press('Control+Enter');
+    expect(await composer.inputValue()).toBe('下一段加一点吉他');
+    expect(
+      await page.getByRole('button', { name: 'Stop task' }).isVisible(),
+    ).toBe(true);
     releaseReply();
     await page.getByText('The one-bar drum groove is ready.').waitFor();
     expect(await activity.count()).toBe(0);
+    expect(await composer.inputValue()).toBe('下一段加一点吉他');
+    expect(
+      await page
+        .getByRole('button', { name: 'Send musical request' })
+        .isEnabled(),
+    ).toBe(true);
     expect(
       await page.locator('.agent-chat__messages').innerText(),
     ).not.toContain('finishTask');

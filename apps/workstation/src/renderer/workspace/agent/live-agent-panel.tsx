@@ -247,7 +247,7 @@ export const LiveAgentPanel = ({
           id={composerId}
           rows={3}
           value={prompt}
-          disabled={!projectOpen || isExecuting}
+          disabled={!projectOpen}
           name="composer-message"
           autoComplete="off"
           placeholder={
@@ -262,13 +262,10 @@ export const LiveAgentPanel = ({
             if (
               !event.nativeEvent.isComposing &&
               event.key === 'Enter' &&
-              (event.metaKey || event.ctrlKey) &&
-              projectOpen &&
-              !savingSound &&
-              !isExecuting
+              (event.metaKey || event.ctrlKey)
             ) {
               event.preventDefault();
-              onSendMessage();
+              if (projectOpen && !savingSound && !isExecuting) onSendMessage();
             }
           }}
         />
@@ -296,7 +293,11 @@ export const LiveAgentPanel = ({
             <PaperPlaneTiltIcon size={16} weight="fill" />
           </button>
         )}
-        <small>Ctrl/⌘ ↵ to send request</small>
+        <small>
+          {isExecuting
+            ? 'Draft now, send after the reply'
+            : 'Ctrl/⌘ ↵ to send request'}
+        </small>
       </div>
     </aside>
   );
