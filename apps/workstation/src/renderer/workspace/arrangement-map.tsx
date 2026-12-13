@@ -1,3 +1,4 @@
+import { useArrangementViewport } from './timeline/use-arrangement-viewport.js';
 import {
   getSoundPreset,
   slotNumber,
@@ -45,10 +46,11 @@ export const tickFromTimelinePointer = (
   rectLeft: number,
   rectWidth: number,
   totalTicks: Tick,
+  startTick = 0,
 ): Tick => {
-  if (rectWidth <= 0 || totalTicks <= 0) return 0 as Tick;
+  if (rectWidth <= 0 || totalTicks <= startTick) return startTick as Tick;
   const ratio = Math.min(1, Math.max(0, (clientX - rectLeft) / rectWidth));
-  return Math.round(ratio * totalTicks) as Tick;
+  return Math.round(startTick + ratio * (totalTicks - startTick)) as Tick;
 };
 
 /** Formats a tick position as a musical "Bar X · Beat Y" readout. */
@@ -118,16 +120,18 @@ const TrackClips = memo(function TrackClips({
               : `${name}: ${clip.label}`
           }
         >
-          <span className="arrangement-map__clip-header">
-            <span className="arrangement-map__clip-label">
-              {hasPreset ? `${number} · ${name}` : clip.label}
-            </span>
-            {clip.noteMarkers.length > 0 && (
-              <span className="arrangement-map__clip-count">
-                {clip.noteMarkers.length}
+          {(clip.endTick - clip.startTick) / span >= 0.09 && (
+            <span className="arrangement-map__clip-header">
+              <span className="arrangement-map__clip-label">
+                {hasPreset ? `${number} · ${name}` : clip.label}
               </span>
-            )}
-          </span>
+              {clip.noteMarkers.length > 0 && (
+                <span className="arrangement-map__clip-count">
+                  {clip.noteMarkers.length}
+                </span>
+              )}
+            </span>
+          )}
           <ClipMusicPreview clip={clip} />
         </span>
       );
@@ -150,7 +154,19 @@ export const ArrangementMap = ({
   onToggleSolo,
   onSeek,
 }: ArrangementMapProps) => {
-  const rulerTrackRef = useRef<HTMLDivElement>(null);
+  const barTicks = timeline ? ticksPerBar(timeline) : 1;
+  const {
+    root,
+    ruler,
+    range: { startTick, endTick },
+    span,
+    controls,
+    scroll,
+  } = useArrangementViewport(
+    timeline && timeline.totalTicks > 0 ? timeline.totalTicks : (1 as Tick),
+    barTicks,
+    playbackTick,
+  );
   const scrubbingRef = useRef(false);
   const lastSeekTimeRef = useRef(0);
   const lastSentTickRef = useRef<Tick | null>(null);
@@ -163,16 +179,17 @@ export const ArrangementMap = ({
   const resolveTickFromClientX = useCallback(
     (clientX: number): Tick | null => {
       if (timeline === null || timeline.totalTicks <= 0) return null;
-      const rect = rulerTrackRef.current?.getBoundingClientRect();
+      const rect = ruler.current?.getBoundingClientRect();
       if (rect === undefined || rect.width <= 0) return null;
       return tickFromTimelinePointer(
         clientX,
         rect.left,
         rect.width,
-        timeline.totalTicks,
+        endTick,
+        startTick,
       );
     },
-    [timeline],
+    [timeline, ruler, startTick, endTick],
   );
 
   const emitSeek = useCallback(
@@ -284,17 +301,19 @@ export const ArrangementMap = ({
 
   if (timeline === null) return null;
 
-  const bars = createBarBoundaryLabels(timeline, undefined, 9);
+  const bars = createBarBoundaryLabels(
+    timeline,
+    { startTick, endTick },
+    9,
+  ).filter((mark) => mark.tick >= startTick && mark.tick < endTick);
   const totalBars = timelineBarCount(timeline);
   const displayTick = scrubTick ?? playbackTick;
   const isScrubbing = scrubTick !== null;
-  const playheadRatio =
-    timeline.totalTicks > 0
-      ? Math.min(Math.max(0, displayTick / timeline.totalTicks), 1)
-      : 0;
+  const ratio = (tick: Tick) => (tick - startTick) / span;
+  const playheadRatio = ratio(displayTick);
   const hoverRatio =
-    hoverTick !== null && timeline.totalTicks > 0
-      ? Math.min(Math.max(0, hoverTick / timeline.totalTicks), 1)
+    hoverTick !== null && hoverTick >= startTick && hoverTick <= endTick
+      ? ratio(hoverTick)
       : null;
   const playheadStyleLeft = timelineLeftExpression(playheadRatio);
   const activePositionLabel = barBeatLabelAtTick(
@@ -304,6 +323,7 @@ export const ArrangementMap = ({
 
   return (
     <section
+      ref={root}
       className="arrangement-map"
       data-review-mode={reviewMode || undefined}
       data-live-draft={liveDraftMode || undefined}
@@ -347,11 +367,9 @@ export const ArrangementMap = ({
         )}
       </header>
       <div className="arrangement-map__ruler">
-        <span className="arrangement-map__ruler-label" aria-hidden="true">
-          Tracks
-        </span>
+        {controls}
         <div
-          ref={rulerTrackRef}
+          ref={ruler}
           className="arrangement-map__ruler-track"
           role={canSeek ? 'slider' : undefined}
           tabIndex={canSeek ? 0 : undefined}
@@ -377,16 +395,21 @@ export const ArrangementMap = ({
           onKeyDown={handleRulerKeyDown}
         >
           {bars.map(({ bar, tick }) => (
-            <small
-              key={tick}
-              style={{ left: percent((tick / timeline.totalTicks) * 100) }}
-            >
+            <small key={tick} style={{ left: percent(ratio(tick) * 100) }}>
               {bar}
             </small>
           ))}
         </div>
       </div>
       <div className="arrangement-map__tracks">
+        {bars.map(({ tick }) => (
+          <div
+            key={tick}
+            className="arrangement-map__grid-line"
+            style={{ left: timelineLeftExpression(ratio(tick)) }}
+            aria-hidden="true"
+          />
+        ))}
         {hoverRatio !== null && !isScrubbing && (
           <div
             className="arrangement-map__hover-line"
@@ -396,7 +419,11 @@ export const ArrangementMap = ({
         )}
         <div
           className="arrangement-map__playhead"
-          style={{ left: playheadStyleLeft }}
+          style={{
+            left: playheadStyleLeft,
+            display:
+              playheadRatio < 0 || playheadRatio > 1 ? 'none' : undefined,
+          }}
           aria-hidden="true"
         >
           {canSeek && (
@@ -500,8 +527,8 @@ export const ArrangementMap = ({
               >
                 <TrackClips
                   track={track}
-                  startTick={0 as Tick}
-                  endTick={timeline.totalTicks}
+                  startTick={startTick}
+                  endTick={endTick}
                   reviewMode={reviewMode}
                   instrument={preset?.instrument}
                   presetLabel={preset?.label}
@@ -511,6 +538,7 @@ export const ArrangementMap = ({
           );
         })}
       </div>
+      {scroll}
     </section>
   );
 };

@@ -1,3 +1,4 @@
+import { zoomAt } from '../src/renderer/workspace/timeline/use-arrangement-viewport.js';
 import { visibleClips } from '../src/renderer/workspace/timeline/visible-clips.js';
 import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -137,4 +138,28 @@ it('packs staccato runs at song scale without moving notes or swallowing long re
     [12, 24, 1],
     [48, 64, 1],
   ]);
+});
+
+it('anchors zoom to the cursor, clamps at the edges and seeks using the visible window', () => {
+  const total = 7680 as Tick;
+  const zoomed = zoomAt(
+    { startTick: 0 as Tick, endTick: total },
+    total,
+    2,
+    0.75,
+  );
+  expect(zoomed).toEqual({ zoom: 2, startTick: 2880 });
+  const end = 6720 as Tick;
+  expect(tickFromTimelinePointer(400, 100, 400, end, zoomed.startTick)).toBe(
+    5760,
+  );
+  expect(tickFromTimelinePointer(10, 100, 400, end, zoomed.startTick)).toBe(
+    2880,
+  );
+  expect(tickFromTimelinePointer(900, 100, 400, end, zoomed.startTick)).toBe(
+    6720,
+  );
+  expect(
+    zoomAt({ startTick: zoomed.startTick, endTick: end }, total, 1, 0),
+  ).toEqual({ zoom: 1, startTick: 0 });
 });
