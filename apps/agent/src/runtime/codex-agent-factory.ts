@@ -65,6 +65,113 @@ const mcpItem = z.object({
     .nullish(),
 });
 
+const TRACK_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  'track.drums': 'Drums',
+  'track.bass': 'Bass',
+  'track.guitar': 'Guitar',
+  'track.keys': 'Piano',
+  'track.strings': 'Strings',
+  'track.winds': 'Winds',
+};
+
+const formatTrackList = (value: unknown): string | undefined => {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const labels = value
+    .map((id) =>
+      typeof id === 'string' ? (TRACK_DISPLAY_NAMES[id] ?? id) : undefined,
+    )
+    .filter((item): item is string => item !== undefined);
+  if (labels.length === 0) return undefined;
+  const unique = [...new Set(labels)];
+  return unique.length <= 3
+    ? unique.join(', ')
+    : `${unique.slice(0, 3).join(', ')} +${String(unique.length - 3)}`;
+};
+
+const summarizeToolCall = (
+  toolName: string,
+  rawArgs: unknown,
+): string | undefined => {
+  if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs))
+    return undefined;
+  const args = rawArgs as Record<string, unknown>;
+  switch (toolName) {
+    case 'submitGenerationPlan': {
+      const summary =
+        typeof args.summary === 'string' ? args.summary.trim() : '';
+      return summary.length > 0 ? summary.slice(0, 72) : undefined;
+    }
+    case 'replaceScopedMusic': {
+      const replacements = Array.isArray(args.replacements)
+        ? args.replacements
+        : [];
+      const trackIds = replacements
+        .map((item) =>
+          typeof item === 'object' && item !== null && 'trackId' in item
+            ? (item as { trackId?: unknown }).trackId
+            : undefined,
+        )
+        .filter((id): id is string => typeof id === 'string');
+      return formatTrackList(trackIds);
+    }
+    case 'resizeComposition': {
+      const count = args.targetMeasureCount;
+      return typeof count === 'number' && Number.isFinite(count)
+        ? `${String(count)} bars`
+        : undefined;
+    }
+    case 'updateMusicalProperties': {
+      const parts: string[] = [];
+      const tempo = args.tempo as { bpm?: unknown } | undefined;
+      if (typeof tempo?.bpm === 'number')
+        parts.push(`${String(tempo.bpm)} BPM`);
+      const meter = args.meter as
+        | { numerator?: unknown; denominator?: unknown }
+        | undefined;
+      if (
+        typeof meter?.numerator === 'number' &&
+        typeof meter.denominator === 'number'
+      ) {
+        parts.push(`${String(meter.numerator)}/${String(meter.denominator)}`);
+      }
+      return parts.length > 0 ? parts.join(' · ') : undefined;
+    }
+    case 'updateTrackSound': {
+      const track =
+        typeof args.trackId === 'string'
+          ? (TRACK_DISPLAY_NAMES[args.trackId] ?? args.trackId)
+          : undefined;
+      const preset =
+        typeof args.presetId === 'string'
+          ? args.presetId.replace(/-/g, ' ')
+          : undefined;
+      const parts = [track, preset].filter(Boolean);
+      return parts.length > 0 ? parts.join(' · ') : undefined;
+    }
+    case 'updateTrackMix': {
+      const track =
+        typeof args.trackId === 'string'
+          ? (TRACK_DISPLAY_NAMES[args.trackId] ?? args.trackId)
+          : undefined;
+      const details: string[] = [];
+      if (typeof args.volume === 'number')
+        details.push(`Vol ${String(args.volume)}`);
+      if (typeof args.pan === 'number') details.push(`Pan ${String(args.pan)}`);
+      return track
+        ? details.length > 0
+          ? `${track} · ${details.join(', ')}`
+          : track
+        : undefined;
+    }
+    case 'getScopedComposition': {
+      const target = args.targetScope as { trackIds?: unknown } | undefined;
+      return formatTrackList(target?.trackIds);
+    }
+    default:
+      return undefined;
+  }
+};
+
 function toolValue(
   result: NonNullable<z.infer<typeof mcpItem>['result']>,
 ): unknown {
@@ -194,10 +301,12 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
             const tool = mcpItem.safeParse(event.item);
             if (!tool.success) continue;
             const { id, tool: name, status, result } = tool.data;
+            const summary = summarizeToolCall(name, tool.data.arguments);
             const activity = {
               type: 'toolStatus',
               callId: id,
               toolName: name,
+              ...(summary === undefined ? {} : { summary }),
             } as const;
             if (event.type === 'item.started') {
               yield { ...activity, status: 'running' };

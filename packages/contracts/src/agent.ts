@@ -106,6 +106,7 @@ export interface AgentToolActivity {
   readonly callId: string;
   readonly toolName: string;
   readonly status: 'running' | 'succeeded' | 'failed';
+  readonly summary?: string;
 }
 
 export type AgentEvent =
@@ -341,20 +342,25 @@ export const isAgentEvent = (value: unknown): value is AgentEvent => {
   switch (value.type) {
     case 'agent.toolStatus':
       return (
-        hasOnlyAllowedKeys(value, [
-          'type',
-          'projectId',
-          'sessionId',
-          'executionId',
-          'callId',
-          'toolName',
-          'status',
-        ]) &&
+        hasOnlyAllowedKeys(
+          value,
+          [
+            'type',
+            'projectId',
+            'sessionId',
+            'executionId',
+            'callId',
+            'toolName',
+            'status',
+          ],
+          ['summary'],
+        ) &&
         isNonEmptyString(value.callId) &&
         isNonEmptyString(value.toolName) &&
         (value.status === 'running' ||
           value.status === 'succeeded' ||
-          value.status === 'failed')
+          value.status === 'failed') &&
+        (value.summary === undefined || isNonEmptyString(value.summary))
       );
     case 'agent.textDelta':
       return (

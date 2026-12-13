@@ -623,6 +623,9 @@ export class AgentWorkflow {
             callId: `${diagnosticContext.invocationId}:${next.value.callId}`,
             toolName: next.value.toolName,
             status: next.value.status,
+            ...(next.value.summary === undefined
+              ? {}
+              : { summary: next.value.summary }),
           });
           continue;
         }
