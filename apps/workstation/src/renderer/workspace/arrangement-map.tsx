@@ -3,9 +3,10 @@ import {
   slotNumber,
   type SoundConfig,
 } from '@agent-music/contracts';
-import { useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useRef, useState } from 'react';
 import type {
   RendererTimelineViewModel,
+  TimelineTrackViewModel,
   Tick,
   TrackId,
 } from '../b-contracts/index.js';
@@ -14,6 +15,7 @@ import {
   ticksPerBar,
   timelineBarCount,
 } from './timeline/timeline-labels.js';
+import { visibleClips } from './timeline/visible-clips.js';
 import { ClipMusicPreview } from './timeline/clip-music-preview.js';
 import { trackPresentation } from './timeline/track-palette.js';
 
@@ -71,6 +73,67 @@ const timelineLeftExpression = (ratio: number): string =>
   ratio === 0
     ? 'var(--arrangement-header-width, 192px)'
     : `calc(var(--arrangement-header-width, 192px) + (100% - var(--arrangement-header-width, 192px) - var(--arrangement-right-pad, 16px)) * ${String(ratio)})`;
+
+const TrackClips = memo(function TrackClips({
+  track,
+  startTick,
+  endTick,
+  reviewMode,
+  instrument,
+  presetLabel,
+}: {
+  track: TimelineTrackViewModel;
+  startTick: Tick;
+  endTick: Tick;
+  reviewMode: boolean;
+  instrument: string | undefined;
+  presetLabel: string | undefined;
+}) {
+  const span = endTick - startTick;
+  const presentation = trackPresentation[track.trackId];
+  const name = instrument ?? presentation.label;
+  const number = slotNumber(track.trackId);
+  const identity = `Track ${number} · ${name}`;
+  const hasPreset = presetLabel !== undefined;
+  return visibleClips(track.clips, { startTick, endTick }).map(
+    (clip, index) => {
+      const isCandidate =
+        reviewMode && clip.label.toLowerCase().includes('candidate');
+      return (
+        <span
+          className="arrangement-map__clip"
+          data-density={clip.density > 0.66 ? 'high' : undefined}
+          data-candidate={isCandidate ? 'true' : undefined}
+          key={`${track.trackId}-${String(index)}-${String(clip.startTick)}`}
+          style={
+            {
+              '--track-color': presentation.color,
+              left: percent(((clip.startTick - startTick) / span) * 100),
+              width: percent(((clip.endTick - clip.startTick) / span) * 100),
+            } as React.CSSProperties
+          }
+          title={
+            hasPreset
+              ? `${identity} · ${presetLabel}`
+              : `${name}: ${clip.label}`
+          }
+        >
+          <span className="arrangement-map__clip-header">
+            <span className="arrangement-map__clip-label">
+              {hasPreset ? `${number} · ${name}` : clip.label}
+            </span>
+            {clip.noteMarkers.length > 0 && (
+              <span className="arrangement-map__clip-count">
+                {clip.noteMarkers.length}
+              </span>
+            )}
+          </span>
+          <ClipMusicPreview clip={clip} />
+        </span>
+      );
+    },
+  );
+});
 
 export const ArrangementMap = ({
   sounds,
@@ -435,49 +498,14 @@ export const ArrangementMap = ({
                 }}
                 onPointerLeave={handlePointerLeave}
               >
-                {track.clips.map((clip, index) => {
-                  const isCandidate =
-                    reviewMode &&
-                    clip.label.toLowerCase().includes('candidate');
-                  return (
-                    <span
-                      className="arrangement-map__clip"
-                      data-density={clip.density > 0.66 ? 'high' : undefined}
-                      data-candidate={isCandidate ? 'true' : undefined}
-                      key={`${track.trackId}-${String(index)}-${String(clip.startTick)}`}
-                      style={
-                        {
-                          '--track-color': presentation.color,
-                          left: percent(
-                            (clip.startTick / timeline.totalTicks) * 100,
-                          ),
-                          width: percent(
-                            ((clip.endTick - clip.startTick) /
-                              timeline.totalTicks) *
-                              100,
-                          ),
-                        } as React.CSSProperties
-                      }
-                      title={
-                        preset
-                          ? `${identity} · ${preset.label}`
-                          : `${name}: ${clip.label}`
-                      }
-                    >
-                      <span className="arrangement-map__clip-header">
-                        <span className="arrangement-map__clip-label">
-                          {preset ? `${number} · ${name}` : clip.label}
-                        </span>
-                        {clip.noteMarkers.length > 0 && (
-                          <span className="arrangement-map__clip-count">
-                            {clip.noteMarkers.length}
-                          </span>
-                        )}
-                      </span>
-                      <ClipMusicPreview clip={clip} />
-                    </span>
-                  );
-                })}
+                <TrackClips
+                  track={track}
+                  startTick={0 as Tick}
+                  endTick={timeline.totalTicks}
+                  reviewMode={reviewMode}
+                  instrument={preset?.instrument}
+                  presetLabel={preset?.label}
+                />
               </div>
             </article>
           );

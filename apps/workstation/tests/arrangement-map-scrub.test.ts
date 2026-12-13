@@ -1,3 +1,4 @@
+import { visibleClips } from '../src/renderer/workspace/timeline/visible-clips.js';
 import React, { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,4 +99,42 @@ describe('ArrangementMap timeline scrubbing', () => {
     expect(html).not.toContain('role="slider"');
     expect(html).not.toContain('arrangement-map__playhead-handle');
   });
+});
+
+it('packs staccato runs at song scale without moving notes or swallowing long rests', () => {
+  const clips = Array.from({ length: 80 }, (_, i) => {
+    const tick = i * 48 + (i < 40 ? 0 : 3840);
+    const startTick = tick as Tick;
+    const endTick = (tick + 24) as Tick;
+    return {
+      startTick,
+      endTick,
+      label: 'Keys',
+      density: 1 / 16,
+      noteMarkers: [{ startTick, endTick, pitch: 60, velocity: 100 }],
+    };
+  });
+  const overview = visibleClips(clips, {
+    startTick: 0 as Tick,
+    endTick: 7680 as Tick,
+  });
+  expect(
+    overview.map((c) => [c.startTick, c.endTick, c.noteMarkers.length]),
+  ).toEqual([
+    [0, 1896, 40],
+    [5760, 7656, 40],
+  ]);
+  expect(overview.flatMap((c) => c.noteMarkers)).toEqual(
+    clips.flatMap((c) => c.noteMarkers),
+  );
+  const zoomed = visibleClips(clips, {
+    startTick: 12 as Tick,
+    endTick: 64 as Tick,
+  });
+  expect(
+    zoomed.map((c) => [c.startTick, c.endTick, c.noteMarkers.length]),
+  ).toEqual([
+    [12, 24, 1],
+    [48, 64, 1],
+  ]);
 });
