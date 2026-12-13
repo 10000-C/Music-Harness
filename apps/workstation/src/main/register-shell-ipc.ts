@@ -528,6 +528,11 @@ export const registerShellIpc = (
     forwardSnapshot(snapshot);
   });
 
+  const cancelExport = () => {
+    void exportFileWriter.cancel().catch(() => undefined);
+  };
+  window.webContents.on('render-process-gone', cancelExport);
+  window.webContents.on('did-start-loading', cancelExport);
   const onDidFinishLoad = () => {
     forwardSnapshot(supervisor.getSnapshot());
   };
@@ -551,7 +556,10 @@ export const registerShellIpc = (
   return () => {
     if (!window.isDestroyed()) {
       window.webContents.off('did-finish-load', onDidFinishLoad);
+      window.webContents.off('render-process-gone', cancelExport);
+      window.webContents.off('did-start-loading', cancelExport);
     }
+    cancelExport();
     account.dispose();
     unsubscribeSnapshot();
     unsubscribeAgent();

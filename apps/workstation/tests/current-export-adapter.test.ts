@@ -48,7 +48,7 @@ const createAdapter = (
           (await options.write?.(command)) ?? {
             ok: true as const,
             path: command.path,
-            bytesWritten: command.bytes.byteLength,
+            bytesWritten: 'bytes' in command ? command.bytes.byteLength : 0,
           }
         );
       },
@@ -75,7 +75,9 @@ describe('Current export adapter', () => {
       currentRevision: 'current-42',
       projectId,
     });
-    expect(writes[0]?.bytes).toEqual(new Uint8Array([0x4d, 0x54, 0x68, 0x64]));
+    expect(writes[0]?.type === 'export.writeFile' && writes[0].bytes).toEqual(
+      new Uint8Array([0x4d, 0x54, 0x68, 0x64]),
+    );
   });
 
   it('renders WAV from the exact prepared MIDI including program changes', async () => {
@@ -93,9 +95,9 @@ describe('Current export adapter', () => {
       undefined,
       prepared.result.soundConfig,
     );
-    expect(writes[0]?.bytes.slice(0, 4)).toEqual(
-      new Uint8Array([0x52, 0x49, 0x46, 0x46]),
-    );
+    expect(
+      writes[0]?.type === 'export.writeFile' && writes[0].bytes.slice(0, 4),
+    ).toEqual(new Uint8Array([0x52, 0x49, 0x46, 0x46]));
   });
 
   it('fails closed for another project, cancellation, malformed preparation, and concurrent exports', async () => {

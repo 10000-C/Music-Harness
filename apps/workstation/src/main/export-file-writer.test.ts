@@ -1,10 +1,13 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProjectId } from '@agent-music/contracts';
 import { AtomicExportFileWriter } from './export-file-writer.js';
-import type { ExportFileWriteCommand } from '../shared/export-bridge.js';
+import {
+  isExportFileWriteCommand,
+  type ExportFileWriteCommand,
+} from '../shared/export-bridge.js';
 
 const projectId = '00000000-0000-4000-8000-000000000601' as ProjectId;
 
@@ -48,4 +51,69 @@ describe('AtomicExportFileWriter', () => {
     );
     await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+});
+
+it('streams PCM in order, trims only the final tail and leaves old files intact until completion', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'wave-stream-'));
+  const path = join(root, 'song.wav');
+  const writer = new AtomicExportFileWriter();
+  const id = {
+    path,
+    requestId: 'wav',
+    projectId,
+    currentRevision: 'rev',
+    format: 'wav',
+  } as const;
+  const first = {
+    ...id,
+    type: 'export.wavChunk',
+    offset: 0,
+    bytes: Uint8Array.of(1, 2, 3, 4),
+  } as const;
+  try {
+    await writeFile(path, 'previous');
+    for (const patch of [
+      { offset: -1 },
+      { offset: 0.3 },
+      { bytes: new Uint8Array(5) },
+      { bytes: new Uint8Array(1024 * 1024) },
+      { format: 'midi' },
+    ])
+      expect(isExportFileWriteCommand({ ...first, ...patch })).toBe(false);
+    await writer.write(first);
+    expect(await readFile(path, 'utf8')).toBe('previous');
+    await expect(
+      writer.write({
+        ...id,
+        type: 'export.wavFinish',
+        frames: 1,
+        requestId: 'other',
+      }),
+    ).rejects.toThrow('Unknown WAV');
+    await writer.write({
+      ...first,
+      offset: 1,
+      bytes: Uint8Array.of(5, 6, 7, 8, 0, 0, 0, 0),
+    });
+    await expect(
+      writer.write({ ...id, type: 'export.wavFinish', frames: 2 }),
+    ).resolves.toEqual({ path, bytesWritten: 52 });
+    const wav = await readFile(path);
+    expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+    expect(wav.readUInt32LE(4)).toBe(44);
+    expect(wav.readUInt32LE(40)).toBe(8);
+    expect([...wav.subarray(44)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    await writer.write(first);
+    await writer.write({ ...id, type: 'export.wavAbort' });
+    await writer.write(first);
+    await expect(writer.write({ ...first, offset: 2 })).rejects.toThrow(
+      'offset',
+    );
+    await Promise.all([writer.write(first), writer.cancel()]);
+    expect(await readdir(root)).toEqual(['song.wav']);
+    expect(await readFile(path)).toEqual(wav);
+  } finally {
+    await writer.cancel();
+    await rm(root, { recursive: true, force: true });
+  }
 });
