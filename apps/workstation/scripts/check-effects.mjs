@@ -12,18 +12,15 @@ try {
   await build({
     configFile: false,
     publicDir: false,
+    base: './',
     logLevel: 'error',
     build: {
       outDir: dir,
       emptyOutDir: false,
-      lib: {
-        entry: join(
-          import.meta.dirname,
-          '../src/renderer/effects/effect-graph.ts',
-        ),
-        formats: ['iife'],
-        name: 'studio',
-        fileName: () => 'graph.js',
+      rollupOptions: {
+        input: join(import.meta.dirname, 'effect-check-entry.mjs'),
+        preserveEntrySignatures: 'strict',
+        output: { format: 'iife', name: 'studio', entryFileNames: 'graph.js' },
       },
     },
   });
@@ -80,6 +77,7 @@ try {
     const chain = [{ id: 'filter@1' }, { id: 'distortion@1' }];
     if (!(diff(await render(chain), await render(chain.reverse())) > 0.01))
       throw new Error('Insert order ignored');
+    results.chunked = await globalThis.studio.verifyChunkBoundaries();
     return results;
   };
   const main = join(dir, 'check.cjs');
@@ -89,7 +87,7 @@ try {
 app.setPath('userData',require('node:path').join(__dirname,'profile'));
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({show:false});await win.loadFile(require('node:path').join(__dirname,'index.html'));
- console.log(await win.webContents.executeJavaScript(${JSON.stringify(`(${check.toString()})()`)}));app.quit();
+ console.log(await win.webContents.executeJavaScript(${JSON.stringify(`(${check.toString()})().catch(e=>{throw new Error(e.message)})`)}));app.quit();
 }).catch(e=>{console.error(e);app.exit(1)});`,
   );
   execFileSync(electron, [main], { stdio: 'inherit', timeout: 30000 });

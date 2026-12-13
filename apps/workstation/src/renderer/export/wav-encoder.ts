@@ -44,9 +44,25 @@ export const encodeAudioBufferToWav = (
     WAV_HEADER_BYTES + audioBuffer.length * audioBuffer.numberOfChannels * 2,
   );
   new Uint8Array(buffer).set(header);
+  writePcm(buffer, WAV_HEADER_BYTES, channelData, audioBuffer.length);
+  return new Uint8Array(buffer);
+};
+
+export function encodeStereoPcm(left: Float32Array, right: Float32Array) {
+  const buffer = new ArrayBuffer(left.length * 4);
+  writePcm(buffer, 0, [left, right], left.length);
+  return new Uint8Array(buffer);
+}
+
+function writePcm(
+  buffer: ArrayBuffer,
+  offset: number,
+  channelData: readonly Float32Array[],
+  length: number,
+) {
   const view = new DataView(buffer);
-  let offset = WAV_HEADER_BYTES;
-  for (let frame = 0; frame < audioBuffer.length; frame += 1) {
+
+  for (let frame = 0; frame < length; frame += 1) {
     for (const channel of channelData) {
       const sample = clampSample(channel[frame] ?? 0);
       const pcm =
@@ -55,5 +71,4 @@ export const encodeAudioBufferToWav = (
       offset += Int16Array.BYTES_PER_ELEMENT;
     }
   }
-  return new Uint8Array(buffer);
-};
+}

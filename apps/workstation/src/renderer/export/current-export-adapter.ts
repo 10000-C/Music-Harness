@@ -1,5 +1,5 @@
-import { renderEffectMix } from './render-effect-mix.js';
-import type { StudioMix } from './render-studio-wav.js';
+import { streamMix, type WritePcm } from './render-effect-mix.js';
+import type { StudioBlock } from './render-studio-wav.js';
 import { loadStudioSoundFont } from '../opendaw-runtime/builtin-soundfont.js';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 import {
@@ -24,9 +24,10 @@ export interface CurrentExportFileBridge {
 export interface CurrentWavRenderer {
   render(
     midi: Uint8Array,
+    write: WritePcm,
     signal?: AbortSignal,
     config?: PreparedCurrentExport['soundConfig'],
-  ): Promise<Uint8Array>;
+  ): Promise<number>;
 }
 
 export type CurrentExportOutcome =
@@ -142,68 +143,97 @@ export const createCurrentExportAdapter = ({
       return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
     }
 
-    let bytes: Uint8Array;
-    try {
-      if (format === 'midi') {
-        bytes = new Uint8Array(prepared.midiFileBytes);
-      } else {
-        bytes = await wavRenderer.render(
-          prepared.midiFileBytes,
-          signal,
-          prepared.soundConfig,
-        );
-        if (signal?.aborted) {
-          return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
-        }
-      }
-    } catch (error: unknown) {
-      if (
-        signal?.aborted ||
-        (error instanceof DOMException && error.name === 'AbortError')
-      ) {
-        return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
-      }
-      return unavailable(
-        'WAV_RENDER_FAILED',
-        format === 'wav'
-          ? 'WAV rendering failed. The destination was left unchanged.'
-          : 'MIDI export data could not be prepared.',
-      );
-    }
-
-    const command: ExportFileWriteCommand = {
-      type: 'export.writeFile',
+    const identity = {
       requestId: `export-${crypto.randomUUID()}`,
       projectId,
       currentRevision: prepared.currentRevision,
-      format,
       path,
-      bytes,
     };
-    let result: ExportFileWriteResult;
+    async function deliver(
+      command: ExportFileWriteCommand,
+    ): Promise<ExportFileWriteResult> {
+      try {
+        const result = await files.writeCurrentExport(command);
+        if (isExportFileWriteResult(result)) return result;
+        return {
+          ok: false,
+          code: 'INVALID_EXPORT_WRITE_RESULT',
+          userMessage: 'The desktop export writer returned invalid data.',
+        };
+      } catch {
+        return {
+          ok: false,
+          code: 'EXPORT_WRITE_FAILED',
+          userMessage: 'The export file could not be written.',
+        };
+      }
+    }
+    if (format === 'midi') {
+      const result = await deliver({
+        ...identity,
+        type: 'export.writeFile',
+        format,
+        bytes: prepared.midiFileBytes,
+      });
+      return asWriteOutcome(result, format, prepared.currentRevision);
+    }
+    const stream = { started: false, committed: false };
+    let writeFailure: Extract<ExportFileWriteResult, { ok: false }> | undefined;
+    const write: WritePcm = async (bytes, offset) => {
+      signal?.throwIfAborted();
+      stream.started = true;
+      const result = await deliver({
+        ...identity,
+        format,
+        type: 'export.wavChunk',
+        offset,
+        bytes,
+      });
+      if (!result.ok) {
+        writeFailure = result;
+        throw new Error(result.userMessage);
+      }
+    };
     try {
-      result = await files.writeCurrentExport(command);
-    } catch {
-      return unavailable(
-        'EXPORT_WRITE_FAILED',
-        'The export file could not be written.',
+      const frames = await wavRenderer.render(
+        prepared.midiFileBytes,
+        write,
+        signal,
+        prepared.soundConfig,
       );
-    }
-    if (!isExportFileWriteResult(result)) {
-      return unavailable(
-        'INVALID_EXPORT_WRITE_RESULT',
-        'The desktop export writer returned invalid data.',
+      signal?.throwIfAborted();
+      const result = await deliver({
+        ...identity,
+        format,
+        type: 'export.wavFinish',
+        frames,
+      });
+      stream.committed = result.ok;
+      return asWriteOutcome(result, format, prepared.currentRevision);
+    } catch (error) {
+      if (
+        signal?.aborted ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      )
+        return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
+      return (
+        writeFailure ??
+        unavailable(
+          'WAV_RENDER_FAILED',
+          'WAV rendering failed. The destination was left unchanged.',
+        )
       );
+    } finally {
+      if (stream.started && !stream.committed)
+        await deliver({ ...identity, format, type: 'export.wavAbort' });
     }
-    if (!result.ok) return unavailable(result.code, result.userMessage);
-    return asWriteOutcome(result, format, prepared.currentRevision);
   };
 
   return { exportCurrent };
 };
 
 export const createStudioWavRenderer = (): CurrentWavRenderer => ({
-  async render(midi, signal, config) {
+  async render(midi, write, signal, config) {
     signal?.throwIfAborted();
     const soundFont = await loadStudioSoundFont();
     signal?.throwIfAborted();
@@ -211,41 +241,46 @@ export const createStudioWavRenderer = (): CurrentWavRenderer => ({
       new URL('./studio-wav.worker.ts', import.meta.url),
       { type: 'module' },
     );
-    const listeners = new AbortController();
+    async function* blocks() {
+      let first = true;
+      for (;;) {
+        signal?.throwIfAborted();
+        const listeners = new AbortController();
+        try {
+          const block = await new Promise<StudioBlock | 'done'>(
+            (resolve, reject) => {
+              const fail = () => {
+                reject(new Error('Studio synthesis failed'));
+              };
+              worker.onerror = fail;
+              worker.onmessageerror = fail;
+              worker.onmessage = ({
+                data,
+              }: MessageEvent<StudioBlock | 'done' | null>) => {
+                if (data) resolve(data);
+                else fail();
+              };
+              signal?.addEventListener(
+                'abort',
+                () => {
+                  reject(new DOMException('Export cancelled', 'AbortError'));
+                },
+                { once: true, signal: listeners.signal },
+              );
+              worker.postMessage(first ? { midi, soundFont, config } : 'next');
+            },
+          );
+          first = false;
+          if (block === 'done') return;
+          yield block;
+        } finally {
+          listeners.abort();
+        }
+      }
+    }
     try {
-      return await new Promise<Uint8Array>((resolve, reject) => {
-        const fail = () => {
-          reject(new Error('Studio WAV rendering failed'));
-        };
-        worker.onerror = fail;
-        worker.onmessageerror = fail;
-        worker.onmessage = ({
-          data,
-        }: MessageEvent<StudioMix | Uint8Array | null>) => {
-          if (data instanceof Uint8Array) resolve(data);
-          else if (data) {
-            void renderEffectMix(data)
-              .then(([left, right]) => {
-                if (!signal?.aborted)
-                  worker.postMessage({ frames: data.frames, left, right }, [
-                    left.buffer,
-                    right.buffer,
-                  ]);
-              })
-              .catch(fail);
-          } else fail();
-        };
-        signal?.addEventListener(
-          'abort',
-          () => {
-            reject(new DOMException('Export cancelled', 'AbortError'));
-          },
-          { once: true, signal: listeners.signal },
-        );
-        worker.postMessage({ midi, soundFont, config });
-      });
+      return await streamMix(blocks(), write, signal);
     } finally {
-      listeners.abort();
       worker.terminate();
     }
   },
