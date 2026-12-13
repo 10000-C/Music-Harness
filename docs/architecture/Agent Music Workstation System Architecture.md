@@ -1028,6 +1028,12 @@ S1–S3 提供以下工具，写入必须为 `wholeProject` 中授权的轨道�
 - `listEffectOptions`；
 - `setTrackEffects`。
 
+### 12.6 内置编曲 Skill
+
+Music Core 通过 `searchSkills`、`getSkill` 和 `getSkillReference` 提供只读编曲资料。三个工具均使用现有 MCP 实例认证，不依赖工程或 Task，不读取用户的 Codex 目录。目录限定了内置 ID，模型不能指定文件路径。桌面构建把 Markdown 嵌入 Core，源码运行的 CLI 读取同一套资料。
+
+搜索仅返回元数据。工作流和详细参考资料分别由 Agent 按需请求。查询失败只返回该工具的错误，不改变 Task 或 Candidate。Skill 不授予任何编辑权限。参见 [MCP 调用示例](../../music-style-skills/README.md)。
+
 ---
 
 ## 13. Candidate Transaction

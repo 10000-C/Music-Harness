@@ -28,7 +28,7 @@ Each style follows this shape:
 
 ```yaml
 ---
-name: style-<name>
+name: <directory-name>
 description: <model-facing trigger description>
 ---
 ```
@@ -36,7 +36,7 @@ description: <model-facing trigger description>
 The skill body should:
 
 1. define a short execution workflow;
-2. point to `references/style-guide.md` before style-specific decisions;
+2. offer the `style-guide` reference when the agent needs more detail;
 3. preserve existing musical material when it already serves the requested direction;
 4. keep style knowledge separate from DAW, MCP, filesystem, rendering, or export implementation details.
 
@@ -50,9 +50,17 @@ For hybrids, keep one style as the form/identity anchor and borrow only the sign
 
 When the user cites an artist or track, translate the reference into craft variables such as groove, harmonic density, guitar language, vocal role, arrangement density, form pacing, energy curve, and production-era cues. Do not reproduce recognizable melodies, riffs, lyrics, samples, or a specific vocal identity.
 
-## Runtime expectation
+## Read a skill through MCP
 
-The Agent runtime should discover these directories as individual skills and expose only their metadata until a skill is invoked. The skill provides arranging knowledge; project inspection and modification remain the responsibility of the Agent's music tools.
+The agent decides whether to use these read-only tools. A genre name in chat does not trigger a lookup. None of these calls require an open project or grant permission to edit one.
+
+1. `searchSkills({"query":"后摇"})` returns `skills` with `skillId`, `name`, `description`, and `tags`. English and Chinese keywords are supported. Omit `query` to browse all six skills. Unmatched searches return an empty list.
+2. `getSkill({"skillId":"style.post-rock"})` returns the workflow in `instructions` and the available `references`. It does not include the full guide.
+3. `getSkillReference({"skillId":"style.post-rock","referenceId":"style-guide"})` returns the Markdown guide in `content`.
+
+Unknown IDs and unavailable documents return a tool error. Use another result or continue without the guide. File paths are not accepted.
+
+To add a style, register its slug, display name and search tags in `apps/workstation/src/core/mcp/skill-library.ts`. Keep `name` and `description` on separate single lines in that order. Rebuild the desktop to embed updated Markdown in Music Core. The source CLI reads these same files directly.
 
 ## Verification and quality gate
 

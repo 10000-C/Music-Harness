@@ -570,7 +570,7 @@ P0 不保证：
 
 ## 9. MCP Tool List
 
-工作台向 Agent 暴露 16 个高层工具：
+工作台向 Agent 暴露 19 个高层工具：
 
 1. `getTaskContext`：读取当前项目、Candidate、Task Scope、能力和状态；
 2. `getScopedComposition`：读取 Scope 内 Canonical ABC 和必要的只读上下文；
@@ -587,7 +587,12 @@ P0 不保证：
 13. `updateTrackSound`：修改预设或明亮度；
 14. `updateTrackMix`：修改音量或声像；
 15. `listEffectOptions`：列出内置效果器、参数和工厂预设；
-16. `setTrackEffects`：替换已授权整轨的音频效果器链。
+16. `setTrackEffects`：替换已授权整轨的音频效果器链；
+17. `searchSkills`：按中英文关键词搜索内置编曲 Skill，仅返回元数据；
+18. `getSkill`：读取指定 Skill 的工作流和参考资料目录；
+19. `getSkillReference`：按 ID 读取一份详细参考资料。
+
+编曲 Skill 由 Agent 自主选择。提及风格名不会强制注入内容。查询不创建 Task，不写入工程，失败时仍可继续对话。
 
 Agent 不获得以下工具：
 

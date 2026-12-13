@@ -12,6 +12,10 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 - Current and Candidate use SpessaSynth with a local 42-preset [FluidR3 GM SoundFont](apps/workstation/src/renderer/public/soundfonts/FluidR3-LICENSE.txt). The same MIDI and SoundFont drive offline stereo WAV export from saved Current. Mute and Solo affect monitoring only.
 - The **agent service** runs `codex exec` with the local Music Core MCP server. Each chat binds to one Codex thread on its first turn.
 
+## Ask for arranging advice
+
+Try "Consult the post-rock skill and suggest how to build a crescendo. Don't edit the project." The agent can search [six built-in music skills](music-style-skills/README.md), read a workflow, and request a detailed guide separately. Chat shows the MCP calls. Mentioning a genre does not automatically attach a guide. Reading a skill does not create a candidate or authorize edits.
+
 ## Change a track sound
 
 1. Select a numbered track. Choose an instrument in the header, then click its preset name to search the matching sounds. Every slot accepts any of the 42 presets. You can use six guitars with independent tones, mixes and effects.
