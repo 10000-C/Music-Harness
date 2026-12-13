@@ -50,7 +50,7 @@ it('shows MCP progress and lets the user audition, switch and discard the genera
     const composer = page.getByRole('textbox', {
       name: 'Message Music Harness',
     });
-    await composer.fill('Create a one-bar drum groove.');
+    await composer.fill('Create a one-bar Post Rock drum groove.');
     await page.getByRole('button', { name: 'Send musical request' }).click();
     const activity = page.getByRole('region', { name: 'Agent activity' });
     await activity.getByText('MCP · finishTask').waitFor();

@@ -24,7 +24,6 @@ import {
   type CodexRunner,
   type CodexTurn,
 } from './codex-cli.js';
-import { musicStyleContext } from './music-style-skills.js';
 
 interface CodexDependencies {
   readonly storageRoot: string;
@@ -134,7 +133,6 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
           // Resume retains the original developer instructions. Task and repair context change each turn.
           prompt: [
             options.instructions,
-            await musicStyleContext(text ?? ''),
             text ?? 'Repair the current task and call finishTask again.',
           ]
             .filter(Boolean)

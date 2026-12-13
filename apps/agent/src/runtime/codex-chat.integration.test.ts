@@ -120,7 +120,7 @@ it('resumes A after B and a service restart without leaking B or local skills in
   try {
     await mcp.start();
     const a = await create();
-    const prompt = '第一段 "A"\n$HOME & echo';
+    const prompt = '第一段 "A"\n$HOME & echo\nPost Rock / Shoegaze';
     expect(await send(a, prompt)).toMatchObject({ text: 'first response' });
     const b = await create();
     await send(b, 'private B message');
@@ -154,6 +154,8 @@ it('resumes A after B and a service restart without leaking B or local skills in
       JSON.stringify(r.input),
     );
     expect(initial?.includes('<skills_instructions>')).toBe(false);
+    expect(initial?.includes('Post Rock / Shoegaze')).toBe(true);
+    expect(initial?.includes('# Shoegaze Style Guide')).toBe(false);
     expect(second?.includes('first response')).toBe(false);
     expect(resumed?.includes('first response')).toBe(true);
     expect(resumed?.includes('private B')).toBe(false);
