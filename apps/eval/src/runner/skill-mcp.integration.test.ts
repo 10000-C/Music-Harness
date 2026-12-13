@@ -31,6 +31,12 @@ it('lets Codex retrieve a bundled workflow and guide on demand without editing t
       {
         kind: 'tool',
         name: 'getSkillReference',
+        args: { skillId, referenceId: 'unavailable' },
+        envelopeFromLastTask: false,
+      },
+      {
+        kind: 'tool',
+        name: 'getSkillReference',
         args: { skillId, referenceId: 'style-guide' },
         envelopeFromLastTask: false,
       },
@@ -67,14 +73,13 @@ it('lets Codex retrieve a bundled workflow and guide on demand without editing t
       .fill('Consult the post-rock skill for arrangement advice. Do not edit.');
     await page.getByRole('button', { name: 'Send musical request' }).click();
     const activity = page.getByRole('region', { name: 'Agent activity' });
-    await activity
-      .getByText('MCP · getSkillReference')
-      .waitFor({ timeout: 30000 });
-    await expect.poll(() => results.length, { timeout: 10000 }).toBe(3);
+    await expect.poll(() => results.length, { timeout: 30000 }).toBe(4);
+    await activity.getByText('MCP · getSkillReference').last().waitFor();
     expect(await activity.innerText()).toContain('Read style guide');
     expect(results.map((item) => item.name)).toEqual([
       'searchSkills',
       'getSkill',
+      'getSkillReference',
       'getSkillReference',
     ]);
     expect(results[0]?.result).toHaveProperty('skills.0.skillId', skillId);
@@ -87,7 +92,8 @@ it('lets Codex retrieve a bundled workflow and guide on demand without editing t
       'instructions',
       expect.stringContaining('# Post-Rock Arranging'),
     );
-    expect(results[2]?.result).toHaveProperty(
+    expect(results[2]?.result).toHaveProperty('code', 'REFERENCE_NOT_FOUND');
+    expect(results[3]?.result).toHaveProperty(
       'content',
       expect.stringContaining('# Post-Rock Style Guide'),
     );
