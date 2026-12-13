@@ -24,6 +24,8 @@ interface ArrangementMapProps {
   readonly focusedTrackId: TrackId;
   readonly mutedTrackIds: ReadonlySet<TrackId>;
   readonly soloTrackIds: ReadonlySet<TrackId>;
+  readonly highlightedTrackIds?: ReadonlySet<TrackId> | undefined;
+  readonly liveDraftMode?: boolean;
   readonly reviewMode?: boolean;
   readonly onFocusTrack: (trackId: TrackId) => void;
   readonly onToggleMute: (trackId: TrackId) => void;
@@ -77,6 +79,8 @@ export const ArrangementMap = ({
   focusedTrackId,
   mutedTrackIds,
   soloTrackIds,
+  highlightedTrackIds,
+  liveDraftMode = false,
   reviewMode = false,
   onFocusTrack,
   onToggleMute,
@@ -239,6 +243,7 @@ export const ArrangementMap = ({
     <section
       className="arrangement-map"
       data-review-mode={reviewMode || undefined}
+      data-live-draft={liveDraftMode || undefined}
       data-scrubbing={isScrubbing || undefined}
       data-seekable={canSeek || undefined}
       aria-labelledby="arrangement-map-title"
@@ -257,6 +262,15 @@ export const ArrangementMap = ({
         </h2>
         {!reviewMode && (
           <div className="arrangement-map__meta">
+            {liveDraftMode && (
+              <span className="arrangement-map__live-pill">
+                <span
+                  className="arrangement-map__live-dot"
+                  aria-hidden="true"
+                />
+                Live Draft
+              </span>
+            )}
             <span
               className="arrangement-map__position"
               data-active={isScrubbing || hoverTick !== null || undefined}
@@ -349,11 +363,13 @@ export const ArrangementMap = ({
           const identity = `Track ${number} · ${name}`;
           const muted = mutedTrackIds.has(track.trackId);
           const soloed = soloTrackIds.has(track.trackId);
+          const liveUpdated = highlightedTrackIds?.has(track.trackId) ?? false;
           return (
             <article
-              className="arrangement-map__track"
+              className={`arrangement-map__track${liveUpdated ? ' is-live-updated' : ''}`}
               data-focused={focusedTrackId === track.trackId || undefined}
               data-muted={muted || undefined}
+              data-live-updated={liveUpdated || undefined}
               key={track.trackId}
             >
               <button

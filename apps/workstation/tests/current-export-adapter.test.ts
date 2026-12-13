@@ -23,7 +23,11 @@ const prepared: ExportPreparationResult = {
 };
 
 const createWavRenderer = (): CurrentWavRenderer => ({
-  render: vi.fn(async () => new Uint8Array([0x52, 0x49, 0x46, 0x46])),
+  render: vi.fn<CurrentWavRenderer['render']>(async (_midi, write) => {
+    await write(Uint8Array.of(1, 2, 3, 4), 0);
+    await write(Uint8Array.of(5, 6, 7, 8), 1);
+    return 2;
+  }),
 });
 
 const createAdapter = (
@@ -48,7 +52,7 @@ const createAdapter = (
           (await options.write?.(command)) ?? {
             ok: true as const,
             path: command.path,
-            bytesWritten: command.bytes.byteLength,
+            bytesWritten: 'bytes' in command ? command.bytes.byteLength : 0,
           }
         );
       },
@@ -75,7 +79,9 @@ describe('Current export adapter', () => {
       currentRevision: 'current-42',
       projectId,
     });
-    expect(writes[0]?.bytes).toEqual(new Uint8Array([0x4d, 0x54, 0x68, 0x64]));
+    expect(writes[0]?.type === 'export.writeFile' && writes[0].bytes).toEqual(
+      new Uint8Array([0x4d, 0x54, 0x68, 0x64]),
+    );
   });
 
   it('renders WAV from the exact prepared MIDI including program changes', async () => {
@@ -90,12 +96,52 @@ describe('Current export adapter', () => {
     });
     expect(wavRenderer.render).toHaveBeenCalledWith(
       prepared.result.midiFileBytes,
+      expect.any(Function),
       undefined,
       prepared.result.soundConfig,
     );
-    expect(writes[0]?.bytes.slice(0, 4)).toEqual(
-      new Uint8Array([0x52, 0x49, 0x46, 0x46]),
-    );
+    expect(writes).toMatchObject([
+      { type: 'export.wavChunk', offset: 0, bytes: Uint8Array.of(1, 2, 3, 4) },
+      { type: 'export.wavChunk', offset: 1 },
+      { type: 'export.wavFinish', frames: 2 },
+    ]);
+    expect(new Set(writes.map((w) => w.requestId)).size).toBe(1);
+  });
+  it('aborts the temporary WAV if cancelled between writes', async () => {
+    const controller = new AbortController();
+    const { adapter, writes } = createAdapter({
+      write: () => {
+        controller.abort();
+        return Promise.resolve(undefined);
+      },
+    });
+    await expect(
+      adapter.exportCurrent('wav', 'song.wav', controller.signal),
+    ).resolves.toMatchObject({ code: 'EXPORT_CANCELLED' });
+    expect(writes.map((c) => c.type)).toEqual([
+      'export.wavChunk',
+      'export.wavAbort',
+    ]);
+  });
+  it('preserves the write error and stops requesting audio if a chunk cannot be saved', async () => {
+    const { adapter, writes } = createAdapter({
+      write: () =>
+        Promise.resolve({
+          ok: false,
+          code: 'EXPORT_WRITE_FAILED',
+          userMessage: 'Disk full',
+        }),
+    });
+    await expect(
+      adapter.exportCurrent('wav', 'song.wav'),
+    ).resolves.toMatchObject({
+      code: 'EXPORT_WRITE_FAILED',
+      userMessage: 'Disk full',
+    });
+    expect(writes.map((c) => c.type)).toEqual([
+      'export.wavChunk',
+      'export.wavAbort',
+    ]);
   });
 
   it('fails closed for another project, cancellation, malformed preparation, and concurrent exports', async () => {

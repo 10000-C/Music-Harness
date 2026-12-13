@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircleIcon } from '@phosphor-icons/react/CheckCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/WarningCircle';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/PaperPlaneTilt';
@@ -30,6 +30,22 @@ const toolLabels: Readonly<Record<string, string>> = {
   finishTask: 'Validate changes',
 };
 
+const formatElapsed = (ms: number): string => {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+};
+
+const formatFreshness = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 3) return 'Active just now';
+  if (seconds < 60) return `Last step ${String(seconds)}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return `Last step ${String(minutes)}m ${String(rem)}s ago`;
+};
+
 interface LiveAgentPanelProps {
   readonly state: LiveAgentState | null;
   readonly prompt: string;
@@ -55,6 +71,7 @@ export const LiveAgentPanel = ({
 }: LiveAgentPanelProps) => {
   const composerId = useId();
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const progressBodyRef = useRef<HTMLDivElement | null>(null);
   const isExecuting = state?.isExecuting ?? false;
   const messages = state?.messages ?? [];
   const streamingText = state?.streamingText ?? '';
@@ -62,7 +79,39 @@ export const LiveAgentPanel = ({
   const activeSession = state?.activeSession ?? null;
   const sessions = state?.sessions ?? [];
   const activity = state?.toolActivity ?? [];
-  const usingTools = activity.some((call) => call.status === 'running');
+  const activityHistory = state?.activityHistory ?? [];
+  const executionStartedAt = state?.executionStartedAt ?? null;
+  const lastActivityAt = state?.lastActivityAt ?? null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const visibleSteps =
+    activityHistory.length > 0 ? activityHistory : activity;
+  const usingTools = visibleSteps.some((call) => call.status === 'running');
+  const completedSteps = visibleSteps.filter(
+    (call) => call.status === 'succeeded',
+  ).length;
+  const elapsedLabel =
+    executionStartedAt !== null
+      ? formatElapsed(nowMs - executionStartedAt)
+      : null;
+  const freshnessLabel =
+    lastActivityAt !== null ? formatFreshness(nowMs - lastActivityAt) : null;
+
+  useEffect(() => {
+    if (!isExecuting) return undefined;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isExecuting]);
+
+  useEffect(() => {
+    const body = progressBodyRef.current;
+    if (body === null) return;
+    body.scrollTop = body.scrollHeight;
+  }, [visibleSteps.length, isExecuting]);
 
   useEffect(() => {
     const container = messagesRef.current;
@@ -75,7 +124,7 @@ export const LiveAgentPanel = ({
     return () => {
       window.cancelAnimationFrame(frame);
     };
-  }, [messages.length, streamingText, isExecuting, activity.length, error]);
+  }, [messages.length, streamingText, isExecuting, visibleSteps.length, error]);
   const activeSessionIndex =
     activeSession === null
       ? -1
@@ -176,12 +225,12 @@ export const LiveAgentPanel = ({
 
         {projectOpen && isExecuting && !streamingText && (
           <section className="agent-progress" aria-label="Agent activity">
-            <div
-              className="agent-progress__body"
-              role="status"
-              aria-atomic="true"
-            >
-              <div className="agent-progress__headline">
+            <div className="agent-progress__header">
+              <div
+                className="agent-progress__headline"
+                role="status"
+                aria-atomic="true"
+              >
                 <span className="agent-progress__wave" aria-hidden="true">
                   <i />
                   <i />
@@ -189,53 +238,87 @@ export const LiveAgentPanel = ({
                   <i />
                   <i />
                 </span>
-                {usingTools ? 'Using music tools' : 'Thinking…'}
+                <span>
+                  {usingTools
+                    ? 'Arranging music'
+                    : completedSteps > 0
+                      ? 'Refining arrangement…'
+                      : 'Thinking…'}
+                </span>
+                {elapsedLabel !== null && (
+                  <span className="agent-progress__timer">{elapsedLabel}</span>
+                )}
               </div>
-              {activity.map((call) => (
-                <div
-                  className="agent-progress__call"
-                  key={call.callId}
-                  data-status={call.status}
-                >
-                  {call.status === 'running' ? (
-                    <span className="agent-progress__dot" aria-hidden="true" />
-                  ) : call.status === 'succeeded' ? (
-                    <CheckCircleIcon
-                      size={16}
-                      weight="fill"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <WarningCircleIcon
-                      size={16}
-                      weight="fill"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <div>
-                    {toolLabels[call.toolName] ?? 'Music tool'}
-                    <span
-                      className={
-                        call.status === 'failed'
-                          ? 'agent-progress__error'
-                          : 'sr-only'
-                      }
-                    >
-                      {' '}
-                      · {call.status}
-                    </span>
-                    <code>MCP · {call.toolName}</code>
-                  </div>
-                </div>
-              ))}
+              <button
+                type="button"
+                onClick={onCancel}
+                className="agent-chat__stop-btn"
+              >
+                <StopIcon size={12} weight="fill" /> Stop
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="agent-chat__stop-btn"
-            >
-              <StopIcon size={12} weight="fill" /> Stop
-            </button>
+            {(freshnessLabel !== null || visibleSteps.length > 0) && (
+              <div className="agent-progress__meta">
+                {visibleSteps.length > 0 && (
+                  <span>
+                    {completedSteps}/{visibleSteps.length} steps
+                  </span>
+                )}
+                {freshnessLabel !== null && <span>{freshnessLabel}</span>}
+              </div>
+            )}
+            {visibleSteps.length > 0 && (
+              <div ref={progressBodyRef} className="agent-progress__body">
+                {visibleSteps.map((call) => (
+                  <div
+                    className="agent-progress__call"
+                    key={call.callId}
+                    data-status={call.status}
+                  >
+                    {call.status === 'running' ? (
+                      <span
+                        className="agent-progress__dot"
+                        aria-hidden="true"
+                      />
+                    ) : call.status === 'succeeded' ? (
+                      <CheckCircleIcon
+                        size={15}
+                        weight="fill"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <WarningCircleIcon
+                        size={15}
+                        weight="fill"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="agent-progress__call-copy">
+                      <span>
+                        {toolLabels[call.toolName] ?? 'Music tool'}
+                        <span
+                          className={
+                            call.status === 'failed'
+                              ? 'agent-progress__error'
+                              : 'sr-only'
+                          }
+                        >
+                          {' '}
+                          · {call.status}
+                        </span>
+                      </span>
+                      {call.summary ? (
+                        <small className="agent-progress__summary">
+                          {call.summary}
+                        </small>
+                      ) : (
+                        <code>MCP · {call.toolName}</code>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </div>

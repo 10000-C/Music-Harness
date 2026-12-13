@@ -1,7 +1,9 @@
 import { parseMidi } from 'midi-file';
 import { readFile } from 'node:fs/promises';
 import { createInitialComposition } from '../src/core/project/initial-composition.js';
-import { renderStudioWav } from '../src/renderer/export/render-studio-wav.js';
+import { renderStudioBlocks } from '../src/renderer/export/render-studio-wav.js';
+import { streamMix } from '../src/renderer/export/render-effect-mix.js';
+import { wavHeader, WAV_CHUNK_FRAMES } from '../src/shared/wav-format.js';
 import {
   TRACK_IDS,
   SOUND_PRESETS,
@@ -20,6 +22,52 @@ import {
   canonicalizeExternalAbc,
   compileComposition,
 } from '../src/core/composition/index.js';
+
+async function renderStudioWav(midi: Uint8Array, soundFont: ArrayBuffer) {
+  const chunks: Uint8Array[] = [];
+  const length = await streamMix(
+    renderStudioBlocks(midi, soundFont),
+    (bytes) => {
+      chunks.push(bytes);
+      return Promise.resolve();
+    },
+  );
+  return Uint8Array.from(
+    Buffer.concat([wavHeader(length), ...chunks], 44 + length * 4),
+  );
+}
+
+it('renders a five-stem song over the former 512 MiB limit without allocating full-length tracks', async () => {
+  const bank = await readFile(
+    new URL('../src/renderer/public/soundfonts/studio.sf3', import.meta.url),
+  );
+  let config = DEFAULT_SOUND_CONFIG;
+  for (const id of TRACK_IDS.slice(2))
+    config = patchTrackSound(config, id, { effects: [{ id: 'delay@1' }] });
+  const source = createInitialComposition().replaceAll(
+    'z4',
+    Array(168).fill('C4').join(' | '),
+  );
+  const { midiDocument } = compileComposition(
+    canonicalizeExternalAbc(source),
+    config,
+  ).playback;
+  const stream = renderStudioBlocks(
+    midiDocument.fileBytes,
+    Uint8Array.from(bank).buffer,
+    config,
+  );
+  let count = 0;
+  for await (const block of stream) {
+    expect(block.scoreFrames * 5 * 8).toBeGreaterThan(512 * 1024 * 1024);
+    expect(block.offset).toBe(count * WAV_CHUNK_FRAMES);
+    expect(block.stems).toHaveLength(5);
+    for (const part of block.stems)
+      expect(part.left.length).toBe(WAV_CHUNK_FRAMES);
+    if (++count === 3) break;
+  }
+  expect(count).toBe(3);
+}, 20000);
 
 it('plays each track through its own sampled preset, including the GM kit on channel 10', async () => {
   const source = `X:1

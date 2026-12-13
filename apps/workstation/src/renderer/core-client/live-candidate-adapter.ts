@@ -10,6 +10,7 @@ import type {
   TaskScope,
 } from '@agent-music/contracts';
 import type {
+  CandidateLiveDraftPreview,
   CandidatePlaybackSnapshotReference,
   CandidateStateSnapshot,
   CoreCandidateEventNotification,
@@ -29,6 +30,7 @@ export interface LiveCandidateState {
   readonly task: TaskContextView | null;
   readonly pendingScopeExtension: PendingScopeExtensionView | null;
   readonly candidatePlaybackSnapshot: CandidatePlaybackSnapshotReference | null;
+  readonly liveDraftPreview?: CandidateLiveDraftPreview | null;
   readonly error: Readonly<{ code: string; message: string }> | null;
   readonly committedRevision: string | null;
 }
@@ -37,6 +39,7 @@ export type LiveCandidateAction = Readonly<{
   type: 'events';
   events: readonly CandidateEvent[];
   candidatePlaybackSnapshot?: CandidatePlaybackSnapshotReference | null;
+  liveDraftPreview?: CandidateLiveDraftPreview | null;
 }>;
 
 const initialState = (projectId: ProjectId): LiveCandidateState => ({
@@ -46,6 +49,7 @@ const initialState = (projectId: ProjectId): LiveCandidateState => ({
   task: null,
   pendingScopeExtension: null,
   candidatePlaybackSnapshot: null,
+  liveDraftPreview: null,
   error: null,
   committedRevision: null,
 });
@@ -111,6 +115,7 @@ export const reduceLiveCandidateState = (
           task: null,
           pendingScopeExtension: null,
           candidatePlaybackSnapshot: null,
+          liveDraftPreview: null,
           error: null,
           committedRevision: event.result.currentRevision,
         };
@@ -128,6 +133,7 @@ export const reduceLiveCandidateState = (
           task: null,
           pendingScopeExtension: null,
           candidatePlaybackSnapshot: null,
+          liveDraftPreview: null,
           error: null,
         };
         break;
@@ -175,6 +181,21 @@ export const reduceLiveCandidateState = (
     next = {
       ...next,
       candidatePlaybackSnapshot: action.candidatePlaybackSnapshot,
+    };
+  }
+  if (action.liveDraftPreview !== undefined) {
+    const resolvedDraft =
+      next.status === 'building' ? action.liveDraftPreview : null;
+    if (next.liveDraftPreview !== resolvedDraft) {
+      next = {
+        ...next,
+        liveDraftPreview: resolvedDraft,
+      };
+    }
+  } else if (next.status !== 'building' && next.liveDraftPreview !== null) {
+    next = {
+      ...next,
+      liveDraftPreview: null,
     };
   }
   return next;
@@ -308,6 +329,7 @@ export const createLiveCandidateAdapter = ({
   const publish = (
     events: readonly CandidateEvent[],
     candidatePlaybackSnapshot?: CandidatePlaybackSnapshotReference | null,
+    liveDraftPreview?: CandidateLiveDraftPreview | null,
   ): void => {
     if (disposed || events.length === 0) return;
     const freshEvents = events.filter((event) => event.sequence > lastSequence);
@@ -322,6 +344,7 @@ export const createLiveCandidateAdapter = ({
       ...(candidatePlaybackSnapshot === undefined
         ? {}
         : { candidatePlaybackSnapshot }),
+      ...(liveDraftPreview === undefined ? {} : { liveDraftPreview }),
     });
     if (next !== state) publishState(next);
   };
@@ -334,18 +357,21 @@ export const createLiveCandidateAdapter = ({
     )
       return;
     lastSequence = snapshot.sequence;
+    const status =
+      snapshot.candidate === null
+        ? snapshot.task === null
+          ? 'none'
+          : 'building'
+        : candidateStatus(snapshot.candidate);
     publishState({
-      status:
-        snapshot.candidate === null
-          ? snapshot.task === null
-            ? 'none'
-            : 'building'
-          : candidateStatus(snapshot.candidate),
+      status,
       projectId,
       candidate: snapshot.candidate,
       task: snapshot.task,
       pendingScopeExtension: snapshot.task?.pendingScopeExtension ?? null,
       candidatePlaybackSnapshot: snapshot.candidatePlaybackSnapshot,
+      liveDraftPreview:
+        status === 'building' ? (snapshot.liveDraftPreview ?? null) : null,
       error: null,
       committedRevision: null,
     });
@@ -358,7 +384,11 @@ export const createLiveCandidateAdapter = ({
   const unsubscribeFromCore = bridge.onCandidateEvent(
     (notification: CoreCandidateEventNotification) => {
       if (notification.projectId === projectId)
-        publish([notification.event], notification.candidatePlaybackSnapshot);
+        publish(
+          [notification.event],
+          notification.candidatePlaybackSnapshot,
+          notification.liveDraftPreview,
+        );
     },
   );
   const initialize = async (): Promise<void> => {

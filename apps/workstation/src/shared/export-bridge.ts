@@ -1,3 +1,8 @@
+import {
+  WAV_FRAME_BYTES,
+  WAV_CHUNK_FRAMES,
+  MAX_WAV_FRAMES,
+} from './wav-format.js';
 import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
@@ -7,15 +12,32 @@ export type ExportPreparationResult =
   | Readonly<{ ok: true; result: PreparedCurrentExport }>
   | Readonly<{ ok: false; code: string; userMessage: string }>;
 
-export type ExportFileWriteCommand = Readonly<{
-  type: 'export.writeFile';
-  requestId: string;
-  projectId: ProjectId;
-  currentRevision: string;
-  format: DesktopExportFormat;
-  path: string;
-  bytes: Uint8Array;
-}>;
+export interface ExportIdentity {
+  readonly requestId: string;
+  readonly projectId: ProjectId;
+  readonly currentRevision: string;
+  readonly path: string;
+}
+export type ExportFileWriteCommand = ExportIdentity &
+  (
+    | {
+        readonly type: 'export.writeFile';
+        readonly format: DesktopExportFormat;
+        readonly bytes: Uint8Array;
+      }
+    | {
+        readonly type: 'export.wavChunk';
+        readonly format: 'wav';
+        readonly offset: number;
+        readonly bytes: Uint8Array;
+      }
+    | {
+        readonly type: 'export.wavFinish';
+        readonly format: 'wav';
+        readonly frames: number;
+      }
+    | { readonly type: 'export.wavAbort'; readonly format: 'wav' }
+  );
 
 export type ExportFileWriteResult =
   | Readonly<{ ok: true; path: string; bytesWritten: number }>
@@ -57,16 +79,42 @@ export const isExportPreparationResult = (
 
 export const isExportFileWriteCommand = (
   value: unknown,
-): value is ExportFileWriteCommand =>
-  isRecord(value) &&
-  value.type === 'export.writeFile' &&
-  isNonEmptyString(value.requestId) &&
-  isProjectId(value.projectId) &&
-  isNonEmptyString(value.currentRevision) &&
-  (value.format === 'midi' || value.format === 'wav') &&
-  isNonEmptyString(value.path) &&
-  isByteArray(value.bytes) &&
-  value.bytes.byteLength > 0;
+): value is ExportFileWriteCommand => {
+  if (
+    !isRecord(value) ||
+    !isNonEmptyString(value.requestId) ||
+    !isProjectId(value.projectId) ||
+    !isNonEmptyString(value.currentRevision) ||
+    !isNonEmptyString(value.path)
+  )
+    return false;
+  if (value.type === 'export.writeFile')
+    return (
+      (value.format === 'midi' || value.format === 'wav') &&
+      isByteArray(value.bytes) &&
+      value.bytes.byteLength > 0
+    );
+  if (value.format !== 'wav') return false;
+  if (value.type === 'export.wavAbort') return true;
+  if (value.type === 'export.wavFinish')
+    return (
+      typeof value.frames === 'number' &&
+      Number.isSafeInteger(value.frames) &&
+      value.frames > 0 &&
+      value.frames <= MAX_WAV_FRAMES
+    );
+  return (
+    value.type === 'export.wavChunk' &&
+    typeof value.offset === 'number' &&
+    Number.isSafeInteger(value.offset) &&
+    value.offset >= 0 &&
+    isByteArray(value.bytes) &&
+    value.bytes.length > 0 &&
+    value.bytes.length % WAV_FRAME_BYTES === 0 &&
+    value.bytes.length <= WAV_CHUNK_FRAMES * WAV_FRAME_BYTES &&
+    value.offset + value.bytes.length / WAV_FRAME_BYTES <= MAX_WAV_FRAMES
+  );
+};
 
 export const isExportFileWriteResult = (
   value: unknown,
@@ -77,7 +125,7 @@ export const isExportFileWriteResult = (
       isNonEmptyString(value.path) &&
       typeof value.bytesWritten === 'number' &&
       Number.isSafeInteger(value.bytesWritten) &&
-      value.bytesWritten > 0
+      value.bytesWritten >= 0
     );
   }
   return isNonEmptyString(value.code) && isNonEmptyString(value.userMessage);

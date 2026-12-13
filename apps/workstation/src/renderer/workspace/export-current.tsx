@@ -24,6 +24,11 @@ interface ExportCurrentViewProps {
   readonly exportStates?: Readonly<
     Partial<Record<ExportCurrentFormat, ExportDeliveryState>>
   >;
+  readonly exportErrors?: Readonly<
+    Partial<Record<ExportCurrentFormat, string>>
+  >;
+  readonly wavProgress?: number;
+  readonly onCancelWav?: () => void;
   readonly onChoosePath: (format: ExportCurrentFormat) => void;
   readonly onStartExport?: (format: ExportCurrentFormat) => void;
 }
@@ -55,6 +60,9 @@ export const ExportCurrentView = ({
   playbackInputReady,
   selectedPaths,
   exportStates = {},
+  exportErrors = {},
+  wavProgress = 0,
+  onCancelWav,
   onChoosePath,
   onStartExport,
 }: ExportCurrentViewProps) => {
@@ -131,6 +139,10 @@ export const ExportCurrentView = ({
                 {status !== undefined && (
                   <p className={`export-status export-status--${status}`}>
                     Status: {status.charAt(0).toUpperCase() + status.slice(1)}
+                    {format === 'wav' && isBusy && ` · ${String(wavProgress)}%`}
+                    {status === 'failed' &&
+                      exportErrors[format] &&
+                      ` · ${exportErrors[format]}`}
                   </p>
                 )}
               </div>
@@ -148,17 +160,28 @@ export const ExportCurrentView = ({
                     : 'Change destination'}
                   <ArrowRightIcon size={15} aria-hidden="true" />
                 </button>
-                {selectedPath !== undefined && onStartExport !== undefined && (
+                {format === 'wav' && isBusy && onCancelWav ? (
                   <button
                     type="button"
-                    className="primary-action"
-                    disabled={isBusy}
-                    onClick={() => {
-                      onStartExport(format);
-                    }}
+                    className="export-current__choose"
+                    onClick={onCancelWav}
                   >
-                    Start Export
+                    Cancel export
                   </button>
+                ) : (
+                  selectedPath !== undefined &&
+                  onStartExport !== undefined && (
+                    <button
+                      type="button"
+                      className="primary-action"
+                      disabled={isBusy}
+                      onClick={() => {
+                        onStartExport(format);
+                      }}
+                    >
+                      Start Export
+                    </button>
+                  )
                 )}
               </div>
               <small className="export-current__path" title={selectedPath}>

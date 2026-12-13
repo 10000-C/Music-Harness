@@ -8,6 +8,7 @@ import {
 } from '../../shared/project-bridge.js';
 import {
   isCoreCandidateStateRequest,
+  type CandidateLiveDraftPreview,
   type CandidatePlaybackSnapshotReference,
   type CoreCandidateEventNotification,
   type CoreCandidateRequest,
@@ -100,6 +101,7 @@ const trace = (event: string, details: Record<string, unknown> = {}): void => {
 const emitCandidateEvent = (
   event: CandidateEvent,
   candidatePlaybackSnapshot: CandidatePlaybackSnapshotReference | null,
+  liveDraftPreview: CandidateLiveDraftPreview | null,
 ): void => {
   const projectId = foundation.getProjectId();
   if (projectId === undefined) {
@@ -112,6 +114,7 @@ const emitCandidateEvent = (
     event,
     // Null means "staged, audition unavailable" — no Ready Candidate to compile.
     candidatePlaybackSnapshot,
+    liveDraftPreview,
   } satisfies CoreCandidateEventNotification);
   trace('candidateState.event', {
     type: event.type,
@@ -135,6 +138,7 @@ const publishCandidateState = (): void => {
   const { candidate, task } = candidateTransaction.readState();
   const candidatePlaybackSnapshot =
     candidateTransaction.readCandidatePlaybackReference() ?? null;
+  const liveDraftPreview = candidateTransaction.readLiveDraftPreview() ?? null;
   const taskSequence = nextCandidateSequence();
   emitCandidateEvent(
     {
@@ -144,6 +148,7 @@ const publishCandidateState = (): void => {
       ...(task === undefined ? {} : { task }),
     },
     candidatePlaybackSnapshot,
+    liveDraftPreview,
   );
   const candidateChangeSequence = nextCandidateSequence();
   emitCandidateEvent(
@@ -154,6 +159,7 @@ const publishCandidateState = (): void => {
       ...(candidate === undefined ? {} : { candidate }),
     },
     candidatePlaybackSnapshot,
+    liveDraftPreview,
   );
 };
 
@@ -265,6 +271,7 @@ const handle = async (message: unknown): Promise<void> => {
         task: task ?? null,
         candidatePlaybackSnapshot:
           candidateTransaction.readCandidatePlaybackReference() ?? null,
+        liveDraftPreview: candidateTransaction.readLiveDraftPreview() ?? null,
       },
     } satisfies CoreCandidateStateResponse);
     return;

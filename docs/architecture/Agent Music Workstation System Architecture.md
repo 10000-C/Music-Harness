@@ -1556,13 +1556,15 @@ Canonical `composition.abc` 不是 P0 用户导出格式。A5 验证该版本并
 
 ### 18.4 WAV
 
-桌面 Renderer 在独立 Worker 中使用 SpessaSynth 从 `PreparedCurrentExport.midiFileBytes` 合成 44.1 kHz 双声道 PCM16 WAV。渲染与试听共用 `studio.sf3` 和 MIDI 时长处理，保留尾部休止，并在曲末最多额外保留两秒尾音。合成不进入 Music Core A5，也不经过 `OpenDawRuntimeAdapter`。
+桌面 Worker 用同一 SpessaSynth 实例和 `studio.sf3` 合成已接受版本的 MIDI。每块最多 131072 帧，采样率为 44.1 kHz。没有效果器的轨道合并到公共混音。每条启用效果的轨道单独输出。Renderer 使用同一 `OfflineAudioContext` 和效果图分块处理，在块边界暂停，用 AudioWorklet 取出双声道输出。静音输入使切换源缓冲时的效果器状态保持连续。Chromium 仍为离线上下文分配一条全长静音目标缓冲，不再为每条分轨分配全曲缓冲。
+
+Renderer 将各块编码为 PCM16，等待主进程确认写盘后再请求下一块。主进程检查请求、工程版本、路径与帧偏移，只写同目录临时文件。结尾保留乐谱中的休止与两秒以内的音源释放。延迟链额外留出最多 30 秒，其他效果链最多 5 秒。完成后裁掉多余静音、回填 RIFF 头，再用临时文件替换目标。每个 WAV 文件仍受标准 RIFF 的 32 位大小限制。
 
 桌面导出 Gate 必须验证：
 
 - SpessaSynth 与打包音色库可用；
 - 生成 WAV 的时长与尾音符合产品语义；
-- 取消导出时终止渲染 Worker，不提交文件写入；
+- 取消导出时终止渲染 Worker 并清理临时文件，不替换目标；
 - 失败或取消不破坏既有目标文件；
 - Windows 中文路径、长路径和目标文件占用行为。
 
