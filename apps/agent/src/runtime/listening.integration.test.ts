@@ -35,6 +35,7 @@ it('delivers reference and candidate as native audio through the real CLI on new
     { text: 'text only' },
     { text: 'ordinary conversation' },
     { text: 'unverified reply' },
+    { error: 'Audio input is not supported by this model.' },
   ]);
   await new AgentSettingsStore(paths.settingsPath).write({
     formatVersion: 1,
@@ -176,6 +177,22 @@ it('delivers reference and candidate as native audio through the real CLI on new
     expect(JSON.stringify(fake.requests[5]?.input.at(-1))).toContain(
       'undefined',
     );
+    await service.handle(
+      {
+        type: 'agent.message.send',
+        projectId,
+        requestId: 'text-after-audio',
+        sessionId: chat.session.sessionId,
+        text: 'Continue',
+      },
+      emit,
+    );
+    await service.waitForIdle();
+    expect(events.at(-1)).toMatchObject({
+      type: 'agent.executionFailed',
+      message:
+        'The provider rejected audio input. This chat may include earlier recordings. Use an audio-capable provider or start a new text-only chat.',
+    });
   } finally {
     await service.shutdown();
     await mcp.stop();

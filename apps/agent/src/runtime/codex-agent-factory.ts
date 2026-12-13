@@ -42,6 +42,7 @@ interface CodexDependencies {
 
 const eventSchema = z.object({
   type: z.string(),
+  error: z.unknown().optional(),
   thread_id: z.uuid().optional(),
   item: z.unknown().optional(),
   usage: z
@@ -289,6 +290,18 @@ export class CodexAgentRuntimeFactory implements AgentRuntimeFactoryPort {
                 threadId: event.thread_id,
               });
           } else if (event.type === 'turn.failed') {
+            const failure = z
+              .object({ message: z.string() })
+              .safeParse(event.error);
+            if (
+              failure.success &&
+              /audio input is not supported by this model/iu.test(
+                failure.data.message,
+              )
+            )
+              throw codexFailure(
+                'The provider rejected audio input. This chat may include earlier recordings. Use an audio-capable provider or start a new text-only chat.',
+              );
             throw codexFailure(
               'Codex could not complete this turn. Check authentication, model and Responses API endpoint.',
             );
