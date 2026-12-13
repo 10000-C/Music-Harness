@@ -1,11 +1,15 @@
 import {
   isCandidateCommand,
+  TRACK_IDS,
   type CandidateCommand,
   type CandidateEvent,
   type CandidateId,
   type CandidateView,
+  type PlaybackCompilation,
   type ProjectId,
   type TaskContextView,
+  type TimelineViewModel,
+  type TrackId,
 } from '@agent-music/contracts';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -32,6 +36,35 @@ const isCandidatePlaybackSnapshotReferenceOrNull = (
   value: unknown,
 ): value is CandidatePlaybackSnapshotReference | null =>
   value === null || isCandidatePlaybackSnapshotReference(value);
+
+const VALID_TRACK_IDS: ReadonlySet<string> = new Set(TRACK_IDS);
+
+export const isCandidateLiveDraftPreview = (
+  value: unknown,
+): value is CandidateLiveDraftPreview => {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.candidateId === 'string' &&
+    UUID_PATTERN.test(value.candidateId) &&
+    typeof value.revision === 'string' &&
+    value.revision.length > 0 &&
+    typeof value.updatedAt === 'string' &&
+    value.updatedAt.length > 0 &&
+    typeof value.actionLabel === 'string' &&
+    value.actionLabel.length > 0 &&
+    Array.isArray(value.changedTrackIds) &&
+    value.changedTrackIds.every(
+      (id) => typeof id === 'string' && VALID_TRACK_IDS.has(id),
+    ) &&
+    isRecord(value.timeline) &&
+    isRecord(value.compilation)
+  );
+};
+
+const isCandidateLiveDraftPreviewOptional = (
+  value: unknown,
+): value is CandidateLiveDraftPreview | null | undefined =>
+  value === undefined || value === null || isCandidateLiveDraftPreview(value);
 const isSequence = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const hasOnlyKeys = (
@@ -144,6 +177,21 @@ export type CandidateStateSnapshot = Readonly<{
    * be regenerated while its base Current revision stays unchanged.
    */
   candidatePlaybackSnapshot: CandidatePlaybackSnapshotReference | null;
+  /**
+   * Lightweight visual-only timeline snapshot emitted after each MCP write
+   * while a Candidate Task is actively building (never touches Git or audio).
+   */
+  liveDraftPreview?: CandidateLiveDraftPreview | null;
+}>;
+
+export type CandidateLiveDraftPreview = Readonly<{
+  candidateId: CandidateId;
+  revision: string;
+  updatedAt: string;
+  actionLabel: string;
+  changedTrackIds: readonly TrackId[];
+  timeline: TimelineViewModel;
+  compilation: PlaybackCompilation;
 }>;
 
 /**
@@ -178,6 +226,8 @@ export type CoreCandidateEventNotification = Readonly<{
   event: CandidateEvent;
   /** Snapshot version after applying this event; null when no Candidate exists. */
   candidatePlaybackSnapshot: CandidatePlaybackSnapshotReference | null;
+  /** Optional in-progress visual draft preview while a Task is building. */
+  liveDraftPreview?: CandidateLiveDraftPreview | null;
 }>;
 
 export const isCoreCandidateStateRequest = (
@@ -205,7 +255,8 @@ export const isCoreCandidateStateResponse = (
     !(value.state.task === null || isRecord(value.state.task)) ||
     !isCandidatePlaybackSnapshotReferenceOrNull(
       value.state.candidatePlaybackSnapshot,
-    )
+    ) ||
+    !isCandidateLiveDraftPreviewOptional(value.state.liveDraftPreview)
   )
     return false;
   if (
@@ -230,9 +281,12 @@ export const isCoreCandidateEventNotification = (
     !isCandidatePlaybackSnapshotReferenceOrNull(
       value.candidatePlaybackSnapshot,
     ) ||
-    Object.keys(value).length !== 5
+    !isCandidateLiveDraftPreviewOptional(value.liveDraftPreview)
   )
     return false;
+  const keyCount = Object.keys(value).length;
+  const hasLiveDraft = Object.hasOwn(value, 'liveDraftPreview');
+  if (keyCount !== (hasLiveDraft ? 6 : 5)) return false;
   if (
     value.event.type === 'candidate.changed' &&
     value.event.candidate !== undefined &&

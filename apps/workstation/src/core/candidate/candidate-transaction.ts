@@ -47,6 +47,7 @@ import type {
   CandidateRepository,
   CandidateWorkspace,
 } from './candidate-repository.js';
+import type { CandidateLiveDraftPreview } from '../../shared/candidate-bridge.js';
 
 interface TrackSoundRequest {
   readonly envelope: TaskExecutionEnvelope;
@@ -189,9 +190,23 @@ interface CandidateRecord {
   readonly workspace: CandidateWorkspace;
   state: CandidateState;
   latestCheckpoint?: string;
+  draftSequence: number;
+  liveDraftPreview: CandidateLiveDraftPreview | undefined;
   activeTask: ActiveTask | undefined;
   acceptLease: AcceptLease | undefined;
 }
+
+const TRACK_LABELS: Readonly<Record<TrackId, string>> = {
+  'track.drums': 'Drums',
+  'track.bass': 'Bass',
+  'track.guitar': 'Guitar',
+  'track.keys': 'Piano',
+  'track.strings': 'Strings',
+  'track.winds': 'Winds',
+};
+
+const formatTrackLabels = (trackIds: readonly TrackId[]): string =>
+  trackIds.map((id) => TRACK_LABELS[id]).join(', ');
 
 interface AcceptLease {
   readonly abortController: AbortController;
@@ -285,6 +300,38 @@ export class CandidateTransaction
       candidateId: candidate.candidateId,
       revision: candidate.latestCheckpoint ?? candidate.baseRevision,
     };
+  }
+
+  /**
+   * Lightweight visual-only snapshot of the latest in-memory compilation while
+   * a Task is actively editing the Candidate. Never triggers Git commits or
+   * audio engine reloads.
+   */
+  public readLiveDraftPreview(): CandidateLiveDraftPreview | undefined {
+    const candidate = this.candidate;
+    if (candidate?.state !== 'active') {
+      return undefined;
+    }
+    return candidate.liveDraftPreview;
+  }
+
+  private recordLiveDraft(
+    candidate: CandidateRecord,
+    compilation: CompositionCompilation,
+    changedTrackIds: readonly TrackId[],
+    actionLabel: string,
+  ): void {
+    candidate.draftSequence += 1;
+    candidate.liveDraftPreview = {
+      candidateId: candidate.candidateId,
+      revision: `draft-${String(candidate.draftSequence)}`,
+      updatedAt: this.dependencies.now(),
+      actionLabel,
+      changedTrackIds,
+      timeline: compilation.timelineViewModel,
+      compilation: compilation.playback,
+    };
+    this.notifyStateChange();
   }
 
   /** Reads the Ready Candidate's composition source for playback compilation. */
@@ -391,6 +438,8 @@ export class CandidateTransaction
         baseRevision: current.currentRevision,
         workspace,
         state: 'active',
+        draftSequence: 0,
+        liveDraftPreview: undefined,
         activeTask: undefined,
         acceptLease: undefined,
       };
@@ -670,6 +719,17 @@ export class CandidateTransaction
         result.compilation.canonicalAbc,
       );
       this.assertTaskStillAuthorized(candidate, task, input.envelope);
+      const changedTrackIds = [
+        ...new Set(input.replacements.map((item) => item.trackId)),
+      ];
+      this.recordLiveDraft(
+        candidate,
+        result.compilation,
+        changedTrackIds,
+        changedTrackIds.length > 0
+          ? `Updated ${formatTrackLabels(changedTrackIds)}`
+          : 'Updated arrangement',
+      );
       return result.compilation;
     });
   }
@@ -709,6 +769,22 @@ export class CandidateTransaction
         result.compilation.canonicalAbc,
       );
       this.assertTaskStillAuthorized(candidate, task, input.envelope);
+      const parts: string[] = [];
+      if (input.tempo !== undefined)
+        parts.push(`${String(input.tempo.bpm)} BPM`);
+      if (input.meter !== undefined) {
+        parts.push(
+          `${String(input.meter.numerator)}/${String(input.meter.denominator)}`,
+        );
+      }
+      this.recordLiveDraft(
+        candidate,
+        result.compilation,
+        [],
+        parts.length > 0
+          ? `Updated ${parts.join(' · ')}`
+          : 'Updated tempo / meter',
+      );
       return result.compilation;
     });
   }
@@ -742,6 +818,12 @@ export class CandidateTransaction
         result.compilation.canonicalAbc,
       );
       this.assertTaskStillAuthorized(candidate, task, input.envelope);
+      this.recordLiveDraft(
+        candidate,
+        result.compilation,
+        [],
+        `Resized to ${String(input.targetMeasureCount)} bars`,
+      );
       return result.compilation;
     });
   }
@@ -843,6 +925,7 @@ export class CandidateTransaction
         );
         this.assertTaskStillAuthorized(candidate, task, envelope, 'validating');
         candidate.latestCheckpoint = checkpoint;
+        candidate.liveDraftPreview = undefined;
         candidate.activeTask = undefined;
         candidate.state = 'ready';
         return {
@@ -875,6 +958,7 @@ export class CandidateTransaction
     }
 
     const lease = this.mutationLeaseFor(task.taskId);
+    candidate.liveDraftPreview = undefined;
     candidate.activeTask = undefined;
     try {
       if (lease?.writeEntered === true) {
