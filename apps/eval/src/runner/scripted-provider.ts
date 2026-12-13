@@ -233,6 +233,7 @@ export class ScriptedProvider {
   public constructor(
     private readonly script: NonNullable<EvalCase['script']>,
     private readonly beforeText?: Promise<void>,
+    private readonly onToolResult?: (name: string, result: unknown) => void,
   ) {}
 
   public async start(): Promise<string> {
@@ -327,6 +328,7 @@ export class ScriptedProvider {
       if (output) {
         const current = this.script[this.stepIndex];
         const result = toolResult(output.output);
+        if (current?.kind === 'tool') this.onToolResult?.(current.name, result);
         if (
           current?.kind !== 'pollOperation' ||
           !isRecord(result) ||

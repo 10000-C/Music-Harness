@@ -9,6 +9,9 @@ import type { AgentSessionId } from '@agent-music/contracts';
 import type { LiveAgentState } from '../../core-client/live-agent-adapter.js';
 
 const toolLabels: Readonly<Record<string, string>> = {
+  searchSkills: 'Find arranging skills',
+  getSkill: 'Read arranging workflow',
+  getSkillReference: 'Read style guide',
   getTaskContext: 'Read edit scope',
   getScopedComposition: 'Read arrangement',
   listEffectOptions: 'Browse effects and presets',

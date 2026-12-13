@@ -156,6 +156,8 @@ it('resumes A after B and a service restart without leaking B or local skills in
     expect(initial?.includes('<skills_instructions>')).toBe(false);
     expect(initial?.includes('Post Rock / Shoegaze')).toBe(true);
     expect(initial?.includes('# Shoegaze Style Guide')).toBe(false);
+    expect(initial?.includes('# Post-Rock Arranging')).toBe(false);
+    expect(initial?.includes('# Post-Rock Style Guide')).toBe(false);
     expect(second?.includes('first response')).toBe(false);
     expect(resumed?.includes('first response')).toBe(true);
     expect(resumed?.includes('private B')).toBe(false);

@@ -1,7 +1,33 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'electron-vite';
+import { styleSkills } from './src/core/mcp/skill-library.js';
+
+const skillRoot = new URL('../../music-style-skills/', import.meta.url);
+const skillFiles = Object.fromEntries(
+  styleSkills.flatMap(({ slug }) =>
+    ['SKILL.md', 'references/style-guide.md'].map((file) => {
+      const key = `${slug}/${file}`;
+      const url = new URL(key, skillRoot);
+      return [key, existsSync(url) ? readFileSync(url, 'utf8') : ''];
+    }),
+  ),
+);
 
 export default defineConfig({
   main: {
+    define: { __MUSIC_SKILL_FILES__: JSON.stringify(skillFiles) },
+    plugins: [
+      {
+        name: 'music-skill-attribution',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'music-style-skills/SOURCES.md',
+            source: readFileSync(new URL('SOURCES.md', skillRoot)),
+          });
+        },
+      },
+    ],
     build: {
       externalizeDeps: false,
       rollupOptions: {
