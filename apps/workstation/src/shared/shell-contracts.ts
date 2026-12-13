@@ -1,4 +1,8 @@
 import {
+  isDesktopExportFormat,
+  type DesktopExportFormat,
+} from './export-bridge.js';
+import {
   isServiceKind,
   type ServiceKind,
 } from '../shared/service-lifecycle.js';
@@ -72,7 +76,7 @@ export const shellIpcChannels = {
 } as const;
 
 export type ProjectDirectoryPurpose = 'create' | 'open' | 'saveAs';
-export type ExportFormat = 'abc' | 'midi' | 'wav';
+export type ExportFormat = DesktopExportFormat;
 export interface CommandResult {
   readonly ok: boolean;
   readonly code?: string;
@@ -159,7 +163,7 @@ export const isExportPathRequest = (
     typeof suggestedName === 'string' &&
     hasAsciiControlCharacter(suggestedName);
   return (
-    ['abc', 'midi', 'wav'].includes(format as string) &&
+    isDesktopExportFormat(format) &&
     typeof suggestedName === 'string' &&
     suggestedName.length > 0 &&
     suggestedName.length <= 240 &&

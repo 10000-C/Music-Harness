@@ -6,6 +6,7 @@ import type { ProjectId } from '@agent-music/contracts';
 import { AtomicExportFileWriter } from './export-file-writer.js';
 import {
   isExportFileWriteCommand,
+  type DesktopExportFormat,
   type ExportFileWriteCommand,
 } from '../shared/export-bridge.js';
 
@@ -13,7 +14,7 @@ const projectId = '00000000-0000-4000-8000-000000000601' as ProjectId;
 
 const command = (
   path: string,
-  format: 'midi' | 'wav',
+  format: DesktopExportFormat,
   bytes = new Uint8Array([1, 2, 3]),
 ): ExportFileWriteCommand => ({
   type: 'export.writeFile',
@@ -39,6 +40,31 @@ describe('AtomicExportFileWriter', () => {
 
     await writer.write(command(path, 'midi', new Uint8Array([9, 8])));
     await expect(readFile(path)).resolves.toEqual(Buffer.from([9, 8]));
+  });
+
+  it('accepts .abc and rejects writing scores to audio or project source files', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'music-abc-'));
+    try {
+      const writer = new AtomicExportFileWriter();
+      const path = join(root, '终曲.ABC');
+      const score = 'X:1\nT:终曲\nK:C\nC D E F |\n';
+      const request = command(path, 'abc', new TextEncoder().encode(score));
+      expect(isExportFileWriteCommand(request)).toBe(true);
+      await writer.write(request);
+      expect(await readFile(path, 'utf8')).toBe(score);
+      await expect(
+        writer.write(command(join(root, 'song.wav'), 'abc')),
+      ).rejects.toThrow('extension');
+      const source = join(root, 'composition.abc');
+      await writeFile(join(root, 'project.json'), '{}');
+      await writeFile(source, 'original');
+      await expect(writer.write(command(source, 'abc'))).rejects.toThrow(
+        'project score',
+      );
+      expect(await readFile(source, 'utf8')).toBe('original');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('rejects a mismatched extension before touching the filesystem', async () => {

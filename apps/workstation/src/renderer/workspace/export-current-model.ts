@@ -1,4 +1,6 @@
-export type ExportCurrentFormat = 'abc' | 'midi' | 'wav';
+import type { DesktopExportFormat } from '../../shared/export-bridge.js';
+
+export type ExportCurrentFormat = DesktopExportFormat;
 
 export type ExportCurrentReadiness = 'unavailable' | 'preparing';
 

@@ -169,12 +169,15 @@ export const createCurrentExportAdapter = ({
         };
       }
     }
-    if (format === 'midi') {
+    if (format !== 'wav') {
       const result = await deliver({
         ...identity,
         type: 'export.writeFile',
         format,
-        bytes: prepared.midiFileBytes,
+        bytes:
+          format === 'abc'
+            ? new TextEncoder().encode(prepared.canonicalAbc)
+            : prepared.midiFileBytes,
       });
       return asWriteOutcome(result, format, prepared.currentRevision);
     }
