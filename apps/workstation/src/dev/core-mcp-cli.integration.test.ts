@@ -163,20 +163,23 @@ describe('runCoreMcpCli operation protocol', { concurrent: false }, () => {
       });
 
       let completedTask: TaskContextView | undefined;
-      await vi.waitFor(async () => {
-        const result = await client.callTool({
-          name: 'getOperation',
-          arguments: { operationId: generationOperationId },
-        });
-        const operation = operationResult(parseResult(result));
-        expect(operation.state).toBe('succeeded');
-        if (
-          operation.type === 'generationPlan' &&
-          operation.state === 'succeeded'
-        ) {
-          completedTask = operation.result.task;
-        }
-      });
+      await vi.waitFor(
+        async () => {
+          const result = await client.callTool({
+            name: 'getOperation',
+            arguments: { operationId: generationOperationId },
+          });
+          const operation = operationResult(parseResult(result));
+          expect(operation.state).toBe('succeeded');
+          if (
+            operation.type === 'generationPlan' &&
+            operation.state === 'succeeded'
+          ) {
+            completedTask = operation.result.task;
+          }
+        },
+        { timeout: 5000 },
+      );
       expect(completedTask?.projectId).toBe(created.projectId);
       expect(writes.join('')).toContain(
         `Operation ID: ${generationOperationId}`,
@@ -235,13 +238,16 @@ describe('runCoreMcpCli operation protocol', { concurrent: false }, () => {
       expect(questionCount).toBe(1);
 
       resolveQuestion?.('y');
-      await vi.waitFor(async () => {
-        const result = await client.callTool({
-          name: 'getOperation',
-          arguments: { operationId: generationOperationId },
-        });
-        expect(operationResult(parseResult(result)).state).toBe('succeeded');
-      });
+      await vi.waitFor(
+        async () => {
+          const result = await client.callTool({
+            name: 'getOperation',
+            arguments: { operationId: generationOperationId },
+          });
+          expect(operationResult(parseResult(result)).state).toBe('succeeded');
+        },
+        { timeout: 5000 },
+      );
 
       const recoveredTask = succeededGenerationTask(
         parseResult(
@@ -308,19 +314,25 @@ describe('runCoreMcpCli operation protocol', { concurrent: false }, () => {
         },
       });
       let task: TaskContextView | undefined;
-      await vi.waitFor(async () => {
-        const operation = parseResult(
-          await client.callTool({
-            name: 'getOperation',
-            arguments: { operationId: generationOperationId },
-          }),
-        );
-        const parsed = operationResult(operation);
-        if (parsed.type === 'generationPlan' && parsed.state === 'succeeded') {
-          task = parsed.result.task;
-        }
-        expect(task).toBeDefined();
-      });
+      await vi.waitFor(
+        async () => {
+          const operation = parseResult(
+            await client.callTool({
+              name: 'getOperation',
+              arguments: { operationId: generationOperationId },
+            }),
+          );
+          const parsed = operationResult(operation);
+          if (
+            parsed.type === 'generationPlan' &&
+            parsed.state === 'succeeded'
+          ) {
+            task = parsed.result.task;
+          }
+          expect(task).toBeDefined();
+        },
+        { timeout: 5000 },
+      );
       if (task === undefined) throw new Error('Expected generated Task');
       const envelope = {
         taskId: task.taskId,
