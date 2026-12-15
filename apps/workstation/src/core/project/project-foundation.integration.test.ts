@@ -54,6 +54,11 @@ describe(
         state: 'ready',
       });
       expect(await new GitAdapter().statusPorcelain(longPath)).toBe('');
+      await foundation.closeProject();
+      await expect(foundation.openProject(longPath)).resolves.toMatchObject({
+        state: 'ready',
+        projectPath: longPath,
+      });
     });
 
     it('requires explicit recovery and never uses cache, SQLite, Candidate, or exports as authority', async () => {

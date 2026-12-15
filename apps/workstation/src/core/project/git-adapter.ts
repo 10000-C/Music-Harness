@@ -1,5 +1,13 @@
 import { execFile } from 'node:child_process';
-import { rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  rm,
+  rmdir,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -133,16 +141,30 @@ export class GitAdapter {
     repositoryPath: string,
     arguments_: readonly string[],
   ): Promise<string> {
-    try {
+    const execute = async (directory: string) => {
       const result = await execFileAsync(
         'git',
-        ['-C', repositoryPath, ...arguments_],
-        {
-          encoding: 'utf8',
-          windowsHide: true,
-        },
+        ['-C', directory, ...arguments_],
+        { encoding: 'utf8', windowsHide: true },
       );
       return result.stdout;
+    };
+    try {
+      if (process.platform !== 'win32' || repositoryPath.length < 240)
+        return await execute(repositoryPath);
+      // Git for Windows changes directory before it can read the repository's core.longpaths setting.
+      const temporary = await mkdtemp(join(tmpdir(), 'lie-git-'));
+      const alias = join(temporary, 'project');
+      try {
+        await symlink(repositoryPath, alias, 'junction');
+        try {
+          return await execute(alias);
+        } finally {
+          await unlink(alias);
+        }
+      } finally {
+        await rmdir(temporary);
+      }
     } catch {
       throw new ProjectError(
         'GIT_OPERATION_FAILED',
