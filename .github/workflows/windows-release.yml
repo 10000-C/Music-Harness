@@ -1,0 +1,100 @@
+name: Release Windows desktop
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Allocate versions only after earlier pushes have published their tags.
+concurrency:
+  group: windows-release-main
+  queue: max
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check release numbering
+        run: node --test .github/scripts/windows-version.test.mjs
+      - name: Select the next stable tag
+        id: release
+        run: node .github/scripts/windows-version.mjs
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.release.outputs.version != ''
+        with:
+          cache: true
+      - name: Install locked dependencies
+        if: steps.release.outputs.version != ''
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck the workspace
+        if: steps.release.outputs.version != ''
+        run: pnpm typecheck
+      - name: Launch the desktop with real Core and Agent services
+        if: steps.release.outputs.version != ''
+        run: pnpm --filter @agent-music/workstation run smoke:real
+      - name: Build NSIS and portable executables
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm --filter @agent-music/workstation run dist --x64 --publish never --config.extraMetadata.version="$VERSION"
+      - name: Collect both Windows packages
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        working-directory: apps/workstation/release
+        run: |
+          mkdir assets
+          mv "Lie Setup $VERSION.exe" "assets/Lie.Setup.$VERSION.exe"
+          mv "Lie $VERSION.exe" "assets/Lie.$VERSION.exe"
+          cd assets
+          sha256sum *.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.version != ''
+        with:
+          name: windows-x64
+          path: apps/workstation/release/assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: needs.build.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64
+          path: assets
+      - name: Verify and release the exact main commit
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check SHA256SUMS.txt
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Lie v$VERSION" --generate-notes \
+            "Lie.Setup.$VERSION.exe" "Lie.$VERSION.exe" SHA256SUMS.txt
