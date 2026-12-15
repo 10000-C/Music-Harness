@@ -111,6 +111,9 @@ importers:
       spessasynth_lib:
         specifier: 4.3.14
         version: 4.3.14(patch_hash=mazln7yx323eph2zt34zpapz4m)
+      verovio:
+        specifier: 6.4.1
+        version: 6.4.1
       zod:
         specifier: 4.1.12
         version: 4.1.12
@@ -3164,6 +3167,13 @@ packages:
       }
     engines: { node: '>= 0.8' }
 
+  verovio@6.4.1:
+    resolution:
+      {
+        integrity: sha512-+5exuA63AC0FHFo0L/4BlcF6EpEOWIp81pwz/afMupxss/tsrdVLxX8Pqh9QFzUOXcB4mP9Box4xc+hrkKN+LA==,
+      }
+    engines: { node: '>= 14.18.0' }
+
   vite@7.2.7:
     resolution:
       {
@@ -5082,6 +5092,8 @@ snapshots:
       punycode: 2.3.1
 
   vary@1.1.2: {}
+
+  verovio@6.4.1: {}
 
   vite@7.2.7(@types/node@24.10.1)(lightningcss@1.33.0)(tsx@4.23.13)(yaml@2.9.1):
     dependencies:

@@ -35,6 +35,7 @@
     "react-dom": "19.2.8",
     "spessasynth_core": "4.3.22",
     "spessasynth_lib": "4.3.14",
+    "verovio": "6.4.1",
     "zod": "4.1.12"
   },
   "devDependencies": {
