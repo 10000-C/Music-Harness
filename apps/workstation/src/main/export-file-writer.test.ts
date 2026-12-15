@@ -14,7 +14,7 @@ const projectId = '00000000-0000-4000-8000-000000000601' as ProjectId;
 
 const command = (
   path: string,
-  format: DesktopExportFormat,
+  format: Exclude<DesktopExportFormat, 'pdf'>,
   bytes = new Uint8Array([1, 2, 3]),
 ): ExportFileWriteCommand => ({
   type: 'export.writeFile',
@@ -65,6 +65,42 @@ describe('AtomicExportFileWriter', () => {
         'extension',
       );
       expect(await readFile(source, 'utf8')).toBe('original');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prints only PDF requests and never accepts renderer-supplied PDF bytes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'music-pdf-'));
+    try {
+      const path = join(root, 'score.pdf');
+      const request = {
+        type: 'export.printScore',
+        format: 'pdf',
+        requestId: 'print',
+        projectId,
+        currentRevision: 'current-1',
+        path,
+      } as const;
+      expect(isExportFileWriteCommand(request)).toBe(true);
+      expect(
+        isExportFileWriteCommand({
+          ...request,
+          type: 'export.writeFile',
+          bytes: Uint8Array.of(1),
+        }),
+      ).toBe(false);
+      const writer = new AtomicExportFileWriter(() =>
+        Promise.resolve(Buffer.from('%PDF-1.7')),
+      );
+      await writer.write(request);
+      expect(await readFile(path, 'utf8')).toBe('%PDF-1.7');
+      await expect(
+        new AtomicExportFileWriter(() =>
+          Promise.reject(new Error('print failed')),
+        ).write(request),
+      ).rejects.toThrow('print failed');
+      expect(await readFile(path, 'utf8')).toBe('%PDF-1.7');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

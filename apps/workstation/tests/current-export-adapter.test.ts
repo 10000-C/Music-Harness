@@ -94,6 +94,9 @@ describe('Current export adapter', () => {
     expect(
       await missing.adapter.exportCurrent('musicxml', 'song.musicxml'),
     ).toMatchObject({ ok: false, code: 'SCORE_UNAVAILABLE' });
+    expect(
+      await missing.adapter.exportCurrent('pdf', 'song.pdf'),
+    ).toMatchObject({ ok: false, code: 'SCORE_UNAVAILABLE' });
     expect(missing.writes).toHaveLength(0);
   });
 

@@ -31,7 +31,7 @@ describe('shell contracts', () => {
       expect(isProjectDirectoryPurpose(value)).toBe(false);
     },
   );
-  it.each(['musicxml', 'midi', 'wav'])(
+  it.each(['pdf', 'musicxml', 'midi', 'wav'])(
     'allows export format %s with a safe filename',
     (format) => {
       expect(

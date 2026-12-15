@@ -41,6 +41,7 @@ const targetExists = async (path: string): Promise<boolean> => {
  * intact when the replacement fails halfway through.
  */
 export class AtomicExportFileWriter implements ExportFileWriter {
+  constructor(private readonly printScore?: () => Promise<Uint8Array>) {}
   private active:
     | {
         identity: ExportIdentity;
@@ -88,7 +89,7 @@ export class AtomicExportFileWriter implements ExportFileWriter {
       );
     }
 
-    if (command.type !== 'export.writeFile') {
+    if (command.format === 'wav' && command.type !== 'export.writeFile') {
       if (
         command.type === 'export.wavChunk' &&
         command.offset === 0 &&
@@ -144,12 +145,17 @@ export class AtomicExportFileWriter implements ExportFileWriter {
       }
     }
 
+    const bytes =
+      command.type === 'export.printScore'
+        ? await this.printScore?.()
+        : command.bytes;
+    if (!bytes?.length) throw new Error('Empty export');
     const temporaryPath = `${targetPath}.${randomUUID()}.tmp`;
     const backupPath = `${targetPath}.${randomUUID()}.bak`;
     let movedExisting = false;
 
     try {
-      await writeFile(temporaryPath, command.bytes, { flag: 'wx' });
+      await writeFile(temporaryPath, bytes, { flag: 'wx' });
       if (await targetExists(targetPath)) {
         await rename(targetPath, backupPath);
         movedExisting = true;
@@ -166,7 +172,7 @@ export class AtomicExportFileWriter implements ExportFileWriter {
       if (movedExisting) {
         await rm(backupPath, { force: true });
       }
-      return { path: targetPath, bytesWritten: command.bytes.byteLength };
+      return { path: targetPath, bytesWritten: bytes.byteLength };
     } finally {
       await rm(temporaryPath, { force: true });
       if (movedExisting) {

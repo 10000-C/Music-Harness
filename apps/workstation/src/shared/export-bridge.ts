@@ -7,6 +7,7 @@ import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
 const extensions = {
+  pdf: ['.pdf'],
   musicxml: ['.musicxml'],
   midi: ['.mid', '.midi'],
   wav: ['.wav'],
@@ -31,7 +32,7 @@ export type ExportFileWriteCommand = ExportIdentity &
   (
     | {
         readonly type: 'export.writeFile';
-        readonly format: DesktopExportFormat;
+        readonly format: Exclude<DesktopExportFormat, 'pdf'>;
         readonly bytes: Uint8Array;
       }
     | {
@@ -45,6 +46,7 @@ export type ExportFileWriteCommand = ExportIdentity &
         readonly format: 'wav';
         readonly frames: number;
       }
+    | { readonly type: 'export.printScore'; readonly format: 'pdf' }
     | { readonly type: 'export.wavAbort'; readonly format: 'wav' }
   );
 
@@ -97,9 +99,12 @@ export const isExportFileWriteCommand = (
     !isNonEmptyString(value.path)
   )
     return false;
+  if (value.type === 'export.printScore')
+    return value.format === 'pdf' && !('bytes' in value);
   if (value.type === 'export.writeFile')
     return (
       isDesktopExportFormat(value.format) &&
+      value.format !== 'pdf' &&
       isByteArray(value.bytes) &&
       value.bytes.byteLength > 0
     );
