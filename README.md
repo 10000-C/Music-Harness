@@ -16,6 +16,12 @@ The desktop runs a pinned copy of Codex CLI for chat. See the [product direction
 
 Try "Consult the post-rock skill and suggest how to build a crescendo. Don't edit the project." The agent can search [six built-in music skills](music-style-skills/README.md), read a workflow, and request a detailed guide separately. Chat shows the MCP calls. Mentioning a genre does not automatically attach a guide. Reading a skill does not create a candidate or authorize edits.
 
+## Export a score
+
+Open **Export Current**. Choose **Sheet music PDF** for a printable A4 score or **MusicXML score** for a `.musicxml` file you can edit in notation software. Click **Choose destination**, then **Start Export**.
+
+Both formats use all six parts from the saved Current. Apply any Candidate changes you want to include first. The workstation lays out the PDF locally with [Verovio](apps/workstation/src/renderer/public/Verovio-LICENSE.txt). No external notation app is required. Choose WAV instead to preserve the sound of your effects.
+
 ## Change a track sound
 
 1. Select a numbered track. Choose an instrument in the header, then click its preset name to search the matching sounds. Every slot accepts any of the 42 presets. You can use six guitars with independent tones, mixes and effects.
