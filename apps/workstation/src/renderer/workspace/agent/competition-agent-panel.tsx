@@ -27,13 +27,11 @@ export const CompetitionAgentPanel = ({
   const candidateReady = state.candidate.status === 'ready';
 
   return (
-    <aside className="agent-panel" aria-label="Music Harness Agent chat">
+    <aside className="agent-panel" aria-label="lie Agent chat">
       <header className="agent-chat__header">
-        <span className="agent-chat__avatar" aria-hidden="true">
-          <img src={logoImg} alt="" className="agent-chat__logo" />
-        </span>
+        <img src={logoImg} alt="" className="lie-mark agent-chat__logo" />
         <span className="agent-chat__title">
-          <h2>MUSE Agent</h2>
+          <h2>lie Agent</h2>
           <small>Creative collaborator</small>
         </span>
       </header>
@@ -72,7 +70,7 @@ export const CompetitionAgentPanel = ({
 
       <div className="agent-composer">
         <label htmlFor={composerId} className="sr-only">
-          Message Music Harness
+          Message lie
         </label>
         <textarea
           id={composerId}

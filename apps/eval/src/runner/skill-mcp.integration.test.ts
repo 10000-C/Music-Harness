@@ -69,7 +69,7 @@ it('lets Codex retrieve a bundled workflow and guide on demand without editing t
     await page.getByText(/^Session ·/).waitFor();
     const original = await driver.current();
     await page
-      .getByRole('textbox', { name: 'Message Music Harness' })
+      .getByRole('textbox', { name: 'Message lie' })
       .fill('Consult the post-rock skill for arrangement advice. Do not edit.');
     await page.getByRole('button', { name: 'Send musical request' }).click();
     const activity = page.getByRole('region', { name: 'Agent activity' });

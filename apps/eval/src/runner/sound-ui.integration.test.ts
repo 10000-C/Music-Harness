@@ -198,7 +198,7 @@ it('previews an empty track, stages and compares sound-only edits and continues 
       .getByText(/pan 64 → 66/)
       .waitFor();
     await page
-      .getByRole('textbox', { name: 'Message Music Harness' })
+      .getByRole('textbox', { name: 'Message lie' })
       .fill(
         'Switch the guitar to nylon, lower volume by 20% and add chorus and a little reverb.',
       );

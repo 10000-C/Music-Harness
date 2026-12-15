@@ -326,8 +326,8 @@ export const SettingsModal = ({
               {confirmLogout ? (
                 <>
                   <p>
-                    Sign out of Music Harness now? You’ll need to sign in again
-                    to use this account.
+                    Sign out of lie now? You’ll need to sign in again to use
+                    this account.
                   </p>
                   <div className="settings-account__actions">
                     <button
@@ -353,8 +353,8 @@ export const SettingsModal = ({
               ) : (
                 <>
                   <p>
-                    Music Harness uses a separate Codex CLI sign-in. It won’t
-                    change your terminal account.
+                    lie uses a separate Codex CLI sign-in. It won’t change your
+                    terminal account.
                   </p>
                   {account.status !== 'pending' && account.message && (
                     <p

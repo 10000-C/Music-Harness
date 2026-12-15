@@ -1,5 +1,5 @@
 ---
-name: MUSE / Music Harness Workstation — Obsidian Studio
+name: lie — Obsidian Studio
 description: Precision dark studio craft with calm tonal hierarchy, crisp Inter typography, and one unified Studio Iris creative accent
 colors:
   bg-canvas: '#090a0d'

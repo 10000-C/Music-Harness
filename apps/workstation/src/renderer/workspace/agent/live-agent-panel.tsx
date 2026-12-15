@@ -157,13 +157,11 @@ export const LiveAgentPanel = ({
         : 'Session · Active';
 
   return (
-    <aside className="agent-panel" aria-label="Music Harness Agent studio chat">
+    <aside className="agent-panel" aria-label="lie Agent studio chat">
       <header className="agent-chat__header">
-        <span className="agent-chat__avatar" aria-hidden="true">
-          <img src={logoImg} alt="" className="agent-chat__logo" />
-        </span>
+        <img src={logoImg} alt="" className="lie-mark agent-chat__logo" />
         <div className="agent-chat__title">
-          <h2>MUSE Agent</h2>
+          <h2>lie Agent</h2>
           <small title={activeSession?.sessionId}>{sessionSubtitle}</small>
         </div>
         {projectOpen && sessions.length > 1 && (
@@ -352,7 +350,7 @@ export const LiveAgentPanel = ({
       >
         {projectOpen && audio.controls}
         <label htmlFor={composerId} className="sr-only">
-          Message Music Harness
+          Message lie
         </label>
         <textarea
           id={composerId}

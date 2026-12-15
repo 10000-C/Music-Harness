@@ -1,4 +1,4 @@
-# Lie
+# lie
 
 ### The Music Harness
 
@@ -72,11 +72,11 @@ The app ships `studio.sf3`. To rebuild it, extract `FluidR3_GM.sf2` from the Deb
 
 ---
 
-<!-- DEMO PLACEHOLDER: Add walkthrough video, GIF, or screenshot here (e.g. ![Lie Walkthrough](docs/assets/demo.gif)) -->
+<!-- DEMO PLACEHOLDER: Add walkthrough video, GIF, or screenshot here (e.g. ![lie Walkthrough](docs/assets/demo.gif)) -->
 
-## The 10-Second Pitch: How Lie Works
+## The 10-Second Pitch: How lie Works
 
-Lie brings explicit boundaries, validation, and transactional workflows inspired by modern software engineering into music composition.
+lie brings explicit boundaries, validation, and transactional workflows inspired by modern software engineering into music composition.
 
 ```
 User Intent (Natural Language)
@@ -107,11 +107,11 @@ User Intent (Natural Language)
 
 ---
 
-## What is Lie?
+## What is lie?
 
 ### Comparison & Problem Space
 
-| Dimension            | Traditional DAWs & DAW-MCPs (Ableton, Logic, Cubase)     | End-to-End Generative AI (Suno, Udio)                                    | **Lie (The Music Harness)**                                       |
+| Dimension            | Traditional DAWs & DAW-MCPs (Ableton, Logic, Cubase)     | End-to-End Generative AI (Suno, Udio)                                    | **lie (The Music Harness)**                                       |
 | :------------------- | :------------------------------------------------------- | :----------------------------------------------------------------------- | :---------------------------------------------------------------- |
 | **Representation**   | Complex project state & plugin-specific formats          | Primarily rendered audio outputs                                         | **Project Canonical ABC Profile (structured text)**               |
 | **AI Interaction**   | External scripting overhead & GUI automation constraints | Prompt-in, flattened-waveform-out                                        | **Constrained, domain-specific MCP tool surface**                 |
@@ -122,7 +122,7 @@ User Intent (Natural Language)
 
 ### Core Philosophy: The Music Harness
 
-Lie does not treat AI as a monolithic audio generator. Instead, it provides an **agentic music harness**:
+lie does not treat AI as a monolithic audio generator. Instead, it provides an **agentic music harness**:
 
 - The human creator directs **what** to compose via natural language and defines **where** to compose via timeline UI selection.
 - The language model reasons about harmony, arrangement, and groove, but is restricted to a **constrained MCP tool surface with explicit authorization boundaries**.
@@ -134,7 +134,7 @@ Lie does not treat AI as a monolithic audio generator. Instead, it provides an *
 
 ### 1. Project Canonical ABC Profile
 
-Musical compositions are stored in a canonicalized ABC profile defined by Lie. This structured, text-based representation serves as the single source of truth from which all downstream artifacts are deterministically derived:
+Musical compositions are stored in a canonicalized ABC profile defined by lie. This structured, text-based representation serves as the single source of truth from which all downstream artifacts are deterministically derived:
 
 - Multi-track Standard MIDI (`.mid`) files
 - Playback engine runtime states (openDAW / SpessaSynth)
@@ -185,7 +185,7 @@ Before a candidate reaches user audition, it passes through an automated validat
 
 ## System Architecture
 
-Lie is structured as a decoupled, multi-process desktop system to maintain responsive UI, clear process isolation, and fault boundaries.
+lie is structured as a decoupled, multi-process desktop system to maintain responsive UI, clear process isolation, and fault boundaries.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -235,7 +235,7 @@ Authoritative schemas are defined in [`packages/contracts/src/mcp.ts`](packages/
 
 ## Built-in Music Style Skills
 
-Lie includes modular musical craft guides located in `music-style-skills/`. These skills direct symbolic composition parameters—harmonic density, voicing, rhythm, register, dynamics, and arrangement roles:
+lie includes modular musical craft guides located in `music-style-skills/`. These skills direct symbolic composition parameters—harmonic density, voicing, rhythm, register, dynamics, and arrangement roles:
 
 - 🎸 **Shoegaze (`shoegaze`):** Slow harmonic rhythm, extended chord voicings (`maj7`, `add9`, `sus2`), pedal tones across chord changes, sustained melodic beds, and understated vocal-role melodies.
 - 🌧️ **Midwest Emo (`midwest-emo`):** Clean arpeggiated figures, suspended intervals, angular dynamic contrasts (loud-quiet transitions), suspended chord voicings, and syncopated drumming.
@@ -386,7 +386,7 @@ pnpm --filter @agent-music/workstation dev
 
 ## Roadmap
 
-- [ ] **Acoustic / Neural Rendering:** Explore pairing Lie's structured ABC harness with open-weights neural acoustic decoders (e.g., yue2) for high-fidelity audio synthesis while maintaining full symbolic control.
+- [ ] **Acoustic / Neural Rendering:** Explore pairing lie's structured ABC harness with open-weights neural acoustic decoders (e.g., yue2) for high-fidelity audio synthesis while maintaining full symbolic control.
 - [ ] **LLM-Programmable Timbre & DSP Effects:** Enable the Agent to author and modulate DSP effects (reverbs, delays, distortions, filter chains) directly through natural language.
 - [ ] **Hybrid Graphical & Symbolic Editing:** Add interactive **Piano Roll**, **Guitar Tablature**, and **Automation Curves** to the timeline alongside symbolic ABC generation.
 - [ ] **Community Style & SoundFont Ecosystem:** Standardize specifications for user-contributed musical style skills and SoundFont (SF2/SFZ) instrument banks.
@@ -405,4 +405,4 @@ Contributions are welcome! Please ensure:
 
 ## License
 
-Lie (Music Harness) is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file in the repository root for the full license text.
+lie (Music Harness) is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file in the repository root for the full license text.

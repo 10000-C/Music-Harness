@@ -2,10 +2,10 @@
 
 Each push to `main`, including a merged pull request, queues one [Windows release](workflows/windows-release.yml) for that push's final commit. A push to `dev` or a pull request alone does not publish anything.
 
-The Windows x64 runner installs the locked dependencies, typechecks the workspace, runs the real desktop smoke test and builds Lie. The build job has read-only repository access. A separate job verifies the checksums and publishes the following assets to GitHub Releases with auto-generated notes:
+The Windows x64 runner installs the locked dependencies, typechecks the workspace, runs the real desktop smoke test and builds lie. The build job has read-only repository access. A separate job verifies the checksums and publishes the following assets to GitHub Releases with auto-generated notes:
 
-- `Lie.Setup.<version>.exe` is the NSIS installer.
-- `Lie.<version>.exe` is the portable app.
+- `lie.Setup.<version>.exe` is the NSIS installer.
+- `lie.<version>.exe` is the portable app.
 - `SHA256SUMS.txt` lists both SHA-256 digests.
 
 The workflow does not sign the executables. It never commits generated files or writes the generated version back to `main`.

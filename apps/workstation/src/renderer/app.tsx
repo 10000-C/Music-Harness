@@ -58,6 +58,7 @@ import {
   audioPrompt,
   type AudioSelection,
 } from './core-client/audio-assets.js';
+import logoImg from './logo.png';
 import { LiveAgentPanel } from './workspace/agent/live-agent-panel.js';
 import type { AgentSessionId } from '@agent-music/contracts';
 import { ArrangementMap } from './workspace/arrangement-map.js';
@@ -685,7 +686,7 @@ const DemoApp = () => {
         Skip to workspace
       </a>
       <div className="window-titlebar" aria-hidden="true">
-        <span className="window-titlebar__label">MUSE · {projectName}</span>
+        <span className="window-titlebar__label">lie · {projectName}</span>
       </div>
       <ProjectSidebar
         activeView={activeView}
@@ -1636,7 +1637,7 @@ const LiveProjectWorkspace = () => {
       </a>
       <div className="window-titlebar" aria-hidden="true">
         <span className="window-titlebar__label">
-          {project === null ? 'MUSE Workstation' : `MUSE · ${projectName}`}
+          {project === null ? 'lie' : `lie · ${projectName}`}
         </span>
       </div>
       <ProjectSidebar
@@ -1785,11 +1786,11 @@ const LiveProjectWorkspace = () => {
                 className="project-empty-state"
                 aria-labelledby="project-empty-title"
               >
-                <div className="project-empty-state__signal" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                </div>
+                <img
+                  src={logoImg}
+                  className="lie-mark project-empty-state__logo"
+                  alt="lie"
+                />
                 <div className="project-empty-state__copy">
                   <h1 id="project-empty-title">Start your next piece.</h1>
                   <p>
