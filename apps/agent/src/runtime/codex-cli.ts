@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { McpRuntimeDescriptor } from '@agent-music/contracts';
 import type { ActiveModel } from '../settings/index.js';
@@ -41,8 +41,13 @@ export const codexBinary = (): string => {
         ? 'apple-darwin'
         : 'unknown-linux-musl';
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  // Electron resolves package metadata through ASAR, but the OS can only spawn the unpacked executable.
+  const directory = dirname(platformPackage).replace(
+    `${sep}app.asar${sep}node_modules${sep}`,
+    `${sep}app.asar.unpacked${sep}node_modules${sep}`,
+  );
   return join(
-    dirname(platformPackage),
+    directory,
     'vendor',
     `${arch}-${os}`,
     'bin',
