@@ -7,7 +7,8 @@ import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
 const extensions = {
-  abc: ['.abc'],
+  pdf: ['.pdf'],
+  musicxml: ['.musicxml'],
   midi: ['.mid', '.midi'],
   wav: ['.wav'],
 } as const;
@@ -31,7 +32,7 @@ export type ExportFileWriteCommand = ExportIdentity &
   (
     | {
         readonly type: 'export.writeFile';
-        readonly format: DesktopExportFormat;
+        readonly format: Exclude<DesktopExportFormat, 'pdf'>;
         readonly bytes: Uint8Array;
       }
     | {
@@ -45,6 +46,7 @@ export type ExportFileWriteCommand = ExportIdentity &
         readonly format: 'wav';
         readonly frames: number;
       }
+    | { readonly type: 'export.printScore'; readonly format: 'pdf' }
     | { readonly type: 'export.wavAbort'; readonly format: 'wav' }
   );
 
@@ -73,7 +75,7 @@ export const isPreparedCurrentExport = (
   isRecord(value) &&
   isProjectId(value.projectId) &&
   isNonEmptyString(value.currentRevision) &&
-  isNonEmptyString(value.canonicalAbc) &&
+  (value.musicXml === undefined || isNonEmptyString(value.musicXml)) &&
   (value.soundConfig === undefined || isSoundConfig(value.soundConfig)) &&
   isByteArray(value.midiFileBytes) &&
   value.midiFileBytes.byteLength > 0;
@@ -97,9 +99,12 @@ export const isExportFileWriteCommand = (
     !isNonEmptyString(value.path)
   )
     return false;
+  if (value.type === 'export.printScore')
+    return value.format === 'pdf' && !('bytes' in value);
   if (value.type === 'export.writeFile')
     return (
       isDesktopExportFormat(value.format) &&
+      value.format !== 'pdf' &&
       isByteArray(value.bytes) &&
       value.bytes.byteLength > 0
     );

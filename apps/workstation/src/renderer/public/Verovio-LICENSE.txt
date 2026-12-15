@@ -1,0 +1,9 @@
+Verovio 6.4.1 (https://www.verovio.org)
+Laurent Pugin and other Verovio contributors
+
+Music Harness uses the unmodified Verovio WebAssembly toolkit for sheet music layout.
+Source: https://github.com/rism-digital/verovio/tree/fbe8f4695ab0a123cb096e0cf92354b44f7a2fb8
+Package: https://www.npmjs.com/package/verovio/v/6.4.1
+License: GNU Lesser General Public License version 3.0 only
+https://www.gnu.org/licenses/lgpl-3.0.html
+https://www.gnu.org/licenses/gpl-3.0.html

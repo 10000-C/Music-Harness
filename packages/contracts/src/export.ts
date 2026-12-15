@@ -5,13 +5,14 @@ import type { ProjectErrorCode } from './project.js';
 export interface PreparedCurrentExport {
   readonly projectId: ProjectId;
   readonly currentRevision: string;
-  readonly canonicalAbc: string;
+  readonly musicXml?: string;
   readonly soundConfig?: SoundConfig;
   readonly midiFileBytes: Uint8Array;
 }
 
 export interface PrepareCurrentExportCommand {
   readonly type: 'export.prepareCurrent';
+  readonly includeScore?: true;
   readonly requestId: string;
 }
 
@@ -40,6 +41,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const isExportCommand = (value: unknown): value is ExportCommand =>
   isRecord(value) &&
-  Object.keys(value).length === 2 &&
+  (Object.keys(value).length === 2 ||
+    (Object.keys(value).length === 3 && value.includeScore === true)) &&
   value.type === 'export.prepareCurrent' &&
   typeof value.requestId === 'string';

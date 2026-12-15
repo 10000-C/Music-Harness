@@ -82,7 +82,7 @@ const modeFifthsAdjustment = (mode: string): number => {
   }
 };
 
-const keyFifths = (key: KeyEvent): number => {
+export const keyFifths = (key: KeyEvent): number => {
   const majorFifths: Readonly<Record<string, number>> = {
     C: 0,
     D: 2,

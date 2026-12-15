@@ -31,11 +31,11 @@ describe('shell contracts', () => {
       expect(isProjectDirectoryPurpose(value)).toBe(false);
     },
   );
-  it.each(['abc', 'midi', 'wav'])(
+  it.each(['pdf', 'musicxml', 'midi', 'wav'])(
     'allows export format %s with a safe filename',
     (format) => {
       expect(
-        isExportPathRequest({ format, suggestedName: 'song-01.abc' }),
+        isExportPathRequest({ format, suggestedName: `song-01.${format}` }),
       ).toBe(true);
     },
   );
@@ -48,6 +48,7 @@ describe('shell contracts', () => {
     ).toBe(true);
   });
   it.each([
+    { format: 'abc', suggestedName: 'song.abc' },
     { format: 'mp3', suggestedName: 'song' },
     { format: 'wav', suggestedName: '../song.wav' },
     { format: 'wav', suggestedName: '' },

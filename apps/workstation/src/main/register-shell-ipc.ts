@@ -54,7 +54,14 @@ export const registerShellIpc = (
   window: BrowserWindow,
   supervisor: ServiceSupervisor,
 ): (() => void) => {
-  const exportFileWriter = new AtomicExportFileWriter();
+  const exportFileWriter = new AtomicExportFileWriter(() =>
+    window.webContents.printToPDF({
+      pageSize: 'A4',
+      preferCSSPageSize: true,
+      printBackground: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 },
+    }),
+  );
 
   /**
    * Main's mirror of the Core-side Active Project path. The supervisor
@@ -197,28 +204,38 @@ export const registerShellIpc = (
       }
     },
   );
-  ipcMain.handle(shellIpcChannels.exportPrepare, async () => {
-    try {
-      const result = await supervisor.prepareCurrentExport();
-      return isPreparedCurrentExport(result)
-        ? { ok: true, result }
-        : {
-            ok: false,
-            code: 'CORE_INVALID_RESPONSE',
-            userMessage: 'Music Core returned invalid export data.',
-          };
-    } catch {
-      return {
-        ok: false,
-        code: 'A5_UNAVAILABLE',
-        userMessage: 'Current export preparation is unavailable. Try again.',
-      };
-    }
-  });
+  ipcMain.handle(
+    shellIpcChannels.exportPrepare,
+    async (_event, includeScore: unknown) => {
+      try {
+        const result = await supervisor.prepareCurrentExport(
+          includeScore === true,
+        );
+        return isPreparedCurrentExport(result)
+          ? { ok: true, result }
+          : {
+              ok: false,
+              code: 'CORE_INVALID_RESPONSE',
+              userMessage: 'Music Core returned invalid export data.',
+            };
+      } catch {
+        return {
+          ok: false,
+          code: 'A5_UNAVAILABLE',
+          userMessage: 'Current export preparation is unavailable. Try again.',
+        };
+      }
+    },
+  );
   ipcMain.handle(
     shellIpcChannels.exportWrite,
-    async (_event, command: unknown) => {
-      if (!isExportFileWriteCommand(command)) {
+    async (event, command: unknown) => {
+      if (
+        !isExportFileWriteCommand(command) ||
+        (command.type === 'export.printScore' &&
+          (event.sender !== window.webContents ||
+            event.senderFrame !== window.webContents.mainFrame))
+      ) {
         return {
           ok: false,
           code: 'INVALID_EXPORT_COMMAND',

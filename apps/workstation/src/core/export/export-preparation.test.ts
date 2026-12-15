@@ -64,7 +64,6 @@ describe('ExportPreparation', () => {
     await expect(preparation.prepareCurrentExport()).resolves.toEqual({
       projectId,
       currentRevision: 'C1',
-      canonicalAbc: source,
       midiFileBytes: expectedMidi,
     });
     expect(project.readCleanCurrent).toHaveBeenCalledOnce();

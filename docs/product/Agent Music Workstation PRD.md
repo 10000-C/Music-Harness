@@ -782,7 +782,11 @@ P0 “另存为”流程：
 P0 只允许从 Current 导出：
 
 - 标准多轨 MIDI；
-- 整曲 WAV。
+- 整曲 WAV；
+- A4 分页 PDF 五线谱总谱；
+- 可编辑的六声部 MusicXML 4.0 乐谱（`.musicxml`）。
+
+两种乐谱使用同一份已编译的 Current。Music Core 根据各轨音符、休止符、拍号、速度、调号和乐器配置生成 MusicXML。导出 PDF 时，桌面端通过 Verovio 在本地排版，再由 Electron 写入 PDF。乐谱不包含效果链。
 
 Candidate 不允许正式导出。Canonical ABC 继续作为工程唯一事实来源和 WAV 合成的内部输入，但不作为 P0 用户导出格式。
 

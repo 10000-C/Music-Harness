@@ -140,7 +140,6 @@ describe('ServiceSupervisor', () => {
     const result = {
       projectId: agentProjectId,
       currentRevision: 'r1',
-      canonicalAbc: 'X:1',
       midiFileBytes: new Uint8Array([1]),
     };
     const response = {

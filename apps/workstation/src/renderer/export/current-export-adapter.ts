@@ -1,3 +1,4 @@
+import { printScore } from './print-score.js';
 import { streamMix, type WritePcm } from './render-effect-mix.js';
 import type { StudioBlock, RenderOptions } from './render-studio-wav.js';
 import { loadStudioSoundFont } from '../opendaw-runtime/builtin-soundfont.js';
@@ -12,7 +13,9 @@ import {
 } from '../../shared/export-bridge.js';
 
 export interface CurrentExportPreparationBridge {
-  prepareCurrentExport(): Promise<ExportPreparationResult>;
+  prepareCurrentExport(
+    includeScore?: boolean,
+  ): Promise<ExportPreparationResult>;
 }
 
 export interface CurrentExportFileBridge {
@@ -117,7 +120,9 @@ export const createCurrentExportAdapter = ({
     }
     let preparedResult: ExportPreparationResult;
     try {
-      preparedResult = await preparation.prepareCurrentExport();
+      preparedResult = await preparation.prepareCurrentExport(
+        format === 'musicxml' || format === 'pdf',
+      );
     } catch {
       return unavailable(
         'EXPORT_PREPARATION_FAILED',
@@ -169,17 +174,46 @@ export const createCurrentExportAdapter = ({
         };
       }
     }
-    if (format !== 'wav') {
+    if (format === 'midi') {
       const result = await deliver({
         ...identity,
         type: 'export.writeFile',
         format,
-        bytes:
-          format === 'abc'
-            ? new TextEncoder().encode(prepared.canonicalAbc)
-            : prepared.midiFileBytes,
+        bytes: prepared.midiFileBytes,
       });
       return asWriteOutcome(result, format, prepared.currentRevision);
+    }
+    if (format === 'pdf' || format === 'musicxml') {
+      const xml = prepared.musicXml;
+      if (!xml)
+        return unavailable(
+          'SCORE_UNAVAILABLE',
+          'Current score is unavailable.',
+        );
+      try {
+        const result =
+          format === 'pdf'
+            ? await printScore(
+                xml,
+                () =>
+                  deliver({ ...identity, format, type: 'export.printScore' }),
+                signal,
+              )
+            : await deliver({
+                ...identity,
+                type: 'export.writeFile',
+                format,
+                bytes: new TextEncoder().encode(xml),
+              });
+        return asWriteOutcome(result, format, prepared.currentRevision);
+      } catch {
+        if (signal?.aborted)
+          return unavailable('EXPORT_CANCELLED', 'Export was cancelled.');
+        return unavailable(
+          'SCORE_LAYOUT_FAILED',
+          'Could not lay out the score.',
+        );
+      }
     }
     const stream = { started: false, committed: false };
     let writeFailure: Extract<ExportFileWriteResult, { ok: false }> | undefined;

@@ -2,6 +2,7 @@ import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { FileAudioIcon } from '@phosphor-icons/react/dist/csr/FileAudio';
 import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { FilePdfIcon } from '@phosphor-icons/react/dist/csr/FilePdf';
 import { MusicNotesIcon } from '@phosphor-icons/react/dist/csr/MusicNotes';
 import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
 import {
@@ -53,9 +54,15 @@ const FORMATS: readonly {
     icon: FileAudioIcon,
   },
   {
-    format: 'abc',
-    title: 'ABC score',
-    detail: 'Editable six-track notation in UTF-8. No audio or effects.',
+    format: 'pdf',
+    title: 'Sheet music PDF',
+    detail: 'Print the full six-part score on A4 pages.',
+    icon: FilePdfIcon,
+  },
+  {
+    format: 'musicxml',
+    title: 'MusicXML score',
+    detail: 'Edit all six parts in MuseScore or another notation app.',
     icon: MusicNotesIcon,
   },
 ];

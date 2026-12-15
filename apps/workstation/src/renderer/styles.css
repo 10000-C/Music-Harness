@@ -3365,7 +3365,7 @@ select {
 
 .export-current__formats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -3402,6 +3402,12 @@ select {
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   border-radius: 11px;
+}
+
+.export-current__format-icon[data-format='pdf'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
 }
 
 .export-current__format-icon[data-format='midi'] {
@@ -4319,5 +4325,64 @@ select {
   }
   .tone-console__actions {
     margin-left: auto;
+  }
+}
+
+.score-print {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  html,
+  body {
+    height: auto;
+    width: 100%;
+    min-width: 0;
+    overflow: visible;
+    background: white;
+    color: black;
+  }
+  body > :not(.score-print) {
+    display: none !important;
+  }
+  .score-print {
+    display: block;
+  }
+  .score-print section {
+    box-sizing: border-box;
+    width: 210mm;
+    padding: 9mm 10mm 8mm;
+    break-inside: avoid;
+  }
+  .score-print section + section {
+    break-before: page;
+  }
+  .score-print h1 {
+    height: 12mm;
+    line-height: 12mm;
+    margin: 0;
+    font:
+      bold 17pt/12mm Georgia,
+      'Microsoft YaHei',
+      serif;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    text-align: center;
+  }
+  .score-print img {
+    display: block;
+    width: 190mm;
+    height: 259mm;
+  }
+  .score-print footer {
+    margin: 0;
+    text-align: center;
+    font:
+      10pt/7mm Georgia,
+      serif;
   }
 }

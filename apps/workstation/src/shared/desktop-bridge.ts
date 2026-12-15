@@ -66,7 +66,9 @@ export interface DesktopBridge extends LiveOperationBridge {
     projectId: ProjectId,
     source: PlaybackSnapshotSource,
   ): Promise<PlaybackSnapshotResult>;
-  prepareCurrentExport(): Promise<ExportPreparationResult>;
+  prepareCurrentExport(
+    includeScore?: boolean,
+  ): Promise<ExportPreparationResult>;
   writeCurrentExport(
     command: ExportFileWriteCommand,
   ): Promise<ExportFileWriteResult>;

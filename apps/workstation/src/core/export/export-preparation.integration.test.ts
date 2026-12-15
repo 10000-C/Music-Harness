@@ -37,7 +37,7 @@ describe(
   'ExportPreparation real Current integration',
   { concurrent: false },
   () => {
-    it('reopens the same Current with identical ABC/MIDI export input and never writes exports', async () => {
+    it('reopens the same Current with identical MusicXML/MIDI export input and never writes exports', async () => {
       const foundation = makeFoundation();
       const projectPath = join(parent, 'reopen');
       await foundation.createProject(projectPath);
@@ -60,17 +60,18 @@ describe(
 
       const first = await new ExportPreparation(
         foundation,
-      ).prepareCurrentExport();
-      expect(first.canonicalAbc).toBe(current.compositionSource);
+      ).prepareCurrentExport(true);
+      expect(first.musicXml).toContain('<score-partwise');
+      expect(first.currentRevision).toBe(current.currentRevision);
       await foundation.closeProject();
       await foundation.openProject(projectPath);
       const second = await new ExportPreparation(
         foundation,
-      ).prepareCurrentExport();
+      ).prepareCurrentExport(true);
 
       expect(second.projectId).toBe(first.projectId);
       expect(second.currentRevision).toBe(first.currentRevision);
-      expect(second.canonicalAbc).toBe(first.canonicalAbc);
+      expect(second.musicXml).toBe(first.musicXml);
       expect(second.midiFileBytes).toEqual(first.midiFileBytes);
       expect(await readdir(join(projectPath, 'exports'))).toEqual(
         beforeEntries,
@@ -109,7 +110,7 @@ describe(
       const readCurrent = vi.spyOn(foundation, 'readCleanCurrent');
       const exportPromise = new ExportPreparation(
         foundation,
-      ).prepareCurrentExport();
+      ).prepareCurrentExport(true);
       await Promise.resolve();
       expect(readCurrent).not.toHaveBeenCalled();
 
@@ -119,7 +120,7 @@ describe(
 
       expect(prepared.projectId).toBe(opened.projectId);
       expect(prepared.currentRevision).not.toBe(initial.currentRevision);
-      expect(prepared.canonicalAbc).toBe(updatedSource);
+      expect(prepared.musicXml).toContain('<sound tempo="100"/>');
       expect(prepared.midiFileBytes).toEqual(
         pipeline.compileFinalCanonical(updatedSource).playback.midiDocument
           .fileBytes,
