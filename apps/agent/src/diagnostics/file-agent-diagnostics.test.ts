@@ -49,13 +49,13 @@ describe('file diagnostics', () => {
       const file = join(directory, 'not-a-directory');
       await writeFile(file, 'x');
       const sink = createFileAgentDiagnostics(join(file, 'events.jsonl'));
-      expect(() =>
-        { sink.record({
+      expect(() => {
+        sink.record({
           type: 'execution.settled',
           executionId,
           status: 'failed',
-        }); },
-      ).not.toThrow();
+        });
+      }).not.toThrow();
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

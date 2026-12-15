@@ -5,7 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const workstationDir = path.resolve(scriptsDir, '..');
-const rendererEntry = path.join(workstationDir, 'out', 'renderer', 'index.html');
+const rendererEntry = path.join(
+  workstationDir,
+  'out',
+  'renderer',
+  'index.html',
+);
 
 if (!fs.existsSync(rendererEntry)) {
   console.error(
@@ -16,7 +21,13 @@ if (!fs.existsSync(rendererEntry)) {
 
 const electronBinary =
   process.platform === 'win32'
-    ? path.join(workstationDir, 'node_modules', 'electron', 'dist', 'electron.exe')
+    ? path.join(
+        workstationDir,
+        'node_modules',
+        'electron',
+        'dist',
+        'electron.exe',
+      )
     : path.join(workstationDir, 'node_modules', 'electron', 'dist', 'electron');
 
 const child = spawn(
