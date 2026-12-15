@@ -112,7 +112,7 @@ test('launches the isolated desktop shell with fake services', async () => {
       shell: true,
       trackCount: 0,
     });
-    expect(['MUSE Agent', 'Music Harness']).toContain(state.ui?.agentTitle);
+    expect(state.ui?.agentTitle).toBe('lie Agent');
   } finally {
     if (child.exitCode === null) {
       if (process.platform === 'win32' && child.pid !== undefined) {

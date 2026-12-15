@@ -53,9 +53,7 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     );
     await page.getByRole('button', { name: 'Create Project' }).click();
     await page.getByText(/^Session ·/).waitFor();
-    await page
-      .getByRole('textbox', { name: 'Message Music Harness' })
-      .fill('Add drums');
+    await page.getByRole('textbox', { name: 'Message lie' }).fill('Add drums');
     await page.getByRole('button', { name: 'Send musical request' }).click();
     await page.getByText('The one-bar drum groove is ready.').waitFor();
     await page.getByRole('button', { name: 'Apply to Current' }).click();
@@ -104,7 +102,7 @@ it('exports an audible stereo mix from the accepted arrangement in the packaged 
     await page.getByText('Candidate · Preview', { exact: true }).waitFor();
     await button('Apply to Current').click();
     const composer = page.getByRole('textbox', {
-      name: 'Message Music Harness',
+      name: 'Message lie',
     });
     expect(await composer.isEnabled()).toBe(true);
     await composer.click();

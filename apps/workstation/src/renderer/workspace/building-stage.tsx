@@ -29,7 +29,7 @@ export const BuildingStage = ({
       <p>
         {hasLiveDraft
           ? 'Previewing incoming MIDI edits live. Audio stays on Current until validation completes.'
-          : 'MUSE Agent is working on your arrangement. Tracks will update live as each section is written.'}
+          : 'lie Agent is working on your arrangement. Tracks will update live as each section is written.'}
       </p>
     </div>
     {hasLiveDraft && (

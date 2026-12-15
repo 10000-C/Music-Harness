@@ -46,12 +46,7 @@ export const ProjectSidebar = ({
 }: ProjectSidebarProps) => (
   <aside className="project-sidebar" aria-label="Project navigation">
     <div className="brand-lockup">
-      <span className="brand-lockup__mark" aria-hidden="true">
-        <img src={logoImg} alt="" className="brand-lockup__logo" />
-      </span>
-      <span>
-        <strong>Music Harness</strong>
-      </span>
+      <img src={logoImg} alt="lie" className="lie-mark brand-lockup__logo" />
     </div>
 
     {projectOpen && (

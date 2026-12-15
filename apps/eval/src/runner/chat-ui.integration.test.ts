@@ -48,7 +48,7 @@ it('shows MCP progress and lets the user audition, switch and discard the genera
     await page.getByRole('button', { name: 'Create Project' }).click();
     await page.getByText(/^Session ·/).waitFor();
     const composer = page.getByRole('textbox', {
-      name: 'Message Music Harness',
+      name: 'Message lie',
     });
     await composer.fill('Create a one-bar Post Rock drum groove.');
     await page.getByRole('button', { name: 'Send musical request' }).click();
