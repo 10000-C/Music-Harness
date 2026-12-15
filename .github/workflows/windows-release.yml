@@ -54,6 +54,11 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm --filter @agent-music/workstation run dist --x64 --publish never --config.extraMetadata.version="$VERSION"
+      - name: Check the packaged app and bundled Codex
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: node apps/eval/scripts/check-windows-package.mjs "$VERSION"
       - name: Collect both Windows packages
         if: steps.release.outputs.version != ''
         env:
