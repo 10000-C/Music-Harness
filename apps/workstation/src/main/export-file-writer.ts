@@ -7,7 +7,7 @@ import {
   open,
   type FileHandle,
 } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import {
   wavHeader,
   WAV_FRAME_BYTES,
@@ -85,16 +85,6 @@ export class AtomicExportFileWriter implements ExportFileWriter {
     if (!hasExpectedExportExtension(targetPath, command.format)) {
       throw new Error(
         'Export path extension does not match the requested format.',
-      );
-    }
-
-    if (
-      command.format === 'abc' &&
-      basename(targetPath).toLowerCase() === 'composition.abc' &&
-      (await targetExists(join(dirname(targetPath), 'project.json')))
-    ) {
-      throw new Error(
-        'Choose a separate file instead of overwriting the project score.',
       );
     }
 

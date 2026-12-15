@@ -17,7 +17,6 @@ const prepared: ExportPreparationResult = {
   result: {
     projectId,
     currentRevision: 'current-42',
-    canonicalAbc: 'X:1\nT:Export\nM:4/4\nK:C\n[V:track.drums]C |',
     midiFileBytes: new Uint8Array([0x4d, 0x54, 0x68, 0x64]),
   },
 };
@@ -63,34 +62,39 @@ const createAdapter = (
 };
 
 describe('Current export adapter', () => {
-  it('writes the exact Current ABC as UTF-8 without rendering audio', async () => {
+  it('delivers Current MusicXML as UTF-8 without rendering audio or writing ABC', async () => {
     const score =
-      'X:1\nT:夜曲\nM:4/4\nL:1/4\nQ:1/4=83\nK:C\nV:track.keys\n[V:track.keys] [CEG]2 z2 |\n';
+      '<?xml version="1.0"?><score-partwise><work><work-title>夜曲</work-title></work></score-partwise>';
     const wavRenderer = createWavRenderer();
     const { adapter, writes } = createAdapter({
       wavRenderer,
       preparation: {
         ok: true,
-        result: { ...prepared.result, canonicalAbc: score },
+        result: { ...prepared.result, musicXml: score },
       },
     });
     const bytes = new TextEncoder().encode(score);
-    expect(await adapter.exportCurrent('abc', 'song.abc')).toEqual({
+    expect(await adapter.exportCurrent('musicxml', 'song.musicxml')).toEqual({
       ok: true,
-      path: 'song.abc',
-      format: 'abc',
+      path: 'song.musicxml',
+      format: 'musicxml',
       currentRevision: 'current-42',
       bytesWritten: bytes.byteLength,
     });
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatchObject({
       type: 'export.writeFile',
-      format: 'abc',
+      format: 'musicxml',
       projectId,
       currentRevision: 'current-42',
       bytes,
     });
     expect(wavRenderer.render).not.toHaveBeenCalled();
+    const missing = createAdapter();
+    expect(
+      await missing.adapter.exportCurrent('musicxml', 'song.musicxml'),
+    ).toMatchObject({ ok: false, code: 'SCORE_UNAVAILABLE' });
+    expect(missing.writes).toHaveLength(0);
   });
 
   it('prepares a fresh Current snapshot and writes MIDI bytes with revision identity', async () => {

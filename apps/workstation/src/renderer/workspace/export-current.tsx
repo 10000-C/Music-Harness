@@ -53,9 +53,9 @@ const FORMATS: readonly {
     icon: FileAudioIcon,
   },
   {
-    format: 'abc',
-    title: 'ABC score',
-    detail: 'Editable six-track notation in UTF-8. No audio or effects.',
+    format: 'musicxml',
+    title: 'MusicXML score',
+    detail: 'Edit all six parts in MuseScore or another notation app.',
     icon: MusicNotesIcon,
   },
 ];

@@ -12,7 +12,6 @@ const projectId = '00000000-0000-4000-8000-0000000000a5' as ProjectId;
 const prepared: PreparedCurrentExport = {
   projectId,
   currentRevision: 'C1',
-  canonicalAbc: 'X:1\nK:C\n',
   midiFileBytes: new Uint8Array([0x4d, 0x54, 0x68, 0x64]),
 };
 

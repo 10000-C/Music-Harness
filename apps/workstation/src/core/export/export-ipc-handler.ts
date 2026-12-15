@@ -8,7 +8,7 @@ import { CompositionValidationError } from '../composition/index.js';
 import { ProjectError } from '../project/project-error.js';
 
 export interface ExportPreparationPort {
-  prepareCurrentExport(): Promise<PreparedCurrentExport>;
+  prepareCurrentExport(includeScore?: boolean): Promise<PreparedCurrentExport>;
 }
 
 export class ExportIpcHandler {
@@ -24,7 +24,9 @@ export class ExportIpcHandler {
         type: 'export.prepared',
         requestId: command.requestId,
         sequence,
-        result: await this.preparation.prepareCurrentExport(),
+        result: await this.preparation.prepareCurrentExport(
+          command.includeScore,
+        ),
       };
     } catch (error) {
       if (error instanceof ProjectError) {

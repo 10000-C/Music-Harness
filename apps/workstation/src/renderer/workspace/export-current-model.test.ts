@@ -33,6 +33,8 @@ describe('Export Current model', () => {
     expect(exportCurrentSuggestedName('Midnight: Sketch?', 'wav')).toBe(
       'Midnight Sketch.wav',
     );
-    expect(exportCurrentSuggestedName('  ', 'abc')).toBe('untitled.abc');
+    expect(exportCurrentSuggestedName('  ', 'musicxml')).toBe(
+      'untitled.musicxml',
+    );
   });
 });

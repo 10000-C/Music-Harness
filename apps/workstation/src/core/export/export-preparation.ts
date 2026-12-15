@@ -1,5 +1,6 @@
 import type { PreparedCurrentExport } from '@agent-music/contracts';
 
+import { musicXml } from './musicxml.js';
 import { CompositionPipeline } from '../composition/index.js';
 import type { ProjectAuthorityAccess } from '../project/project-authority-access.js';
 
@@ -9,7 +10,9 @@ export class ExportPreparation {
     private readonly composition = new CompositionPipeline(),
   ) {}
 
-  public async prepareCurrentExport(): Promise<PreparedCurrentExport> {
+  public async prepareCurrentExport(
+    includeScore = false,
+  ): Promise<PreparedCurrentExport> {
     const snapshot = await this.project.runSerializedWrite(() =>
       this.project.readCleanCurrent(),
     );
@@ -21,7 +24,7 @@ export class ExportPreparation {
     return {
       projectId: snapshot.manifest.projectId,
       currentRevision: snapshot.currentRevision,
-      canonicalAbc: snapshot.compositionSource,
+      ...(includeScore ? { musicXml: musicXml(compilation) } : {}),
       ...(snapshot.soundConfig ? { soundConfig: snapshot.soundConfig } : {}),
       midiFileBytes: new Uint8Array(
         compilation.playback.midiDocument.fileBytes,

@@ -281,8 +281,8 @@ const bridge = {
     return () =>
       ipcRenderer.removeListener(shellIpcChannels.operationEvent, wrapped);
   },
-  async prepareCurrentExport() {
-    const value = await invoke(shellIpcChannels.exportPrepare);
+  async prepareCurrentExport(includeScore = false) {
+    const value = await invoke(shellIpcChannels.exportPrepare, includeScore);
     return isExportPreparationResult(value)
       ? value
       : {

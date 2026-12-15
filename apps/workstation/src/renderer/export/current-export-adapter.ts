@@ -12,7 +12,9 @@ import {
 } from '../../shared/export-bridge.js';
 
 export interface CurrentExportPreparationBridge {
-  prepareCurrentExport(): Promise<ExportPreparationResult>;
+  prepareCurrentExport(
+    includeScore?: boolean,
+  ): Promise<ExportPreparationResult>;
 }
 
 export interface CurrentExportFileBridge {
@@ -117,7 +119,9 @@ export const createCurrentExportAdapter = ({
     }
     let preparedResult: ExportPreparationResult;
     try {
-      preparedResult = await preparation.prepareCurrentExport();
+      preparedResult = await preparation.prepareCurrentExport(
+        format === 'musicxml',
+      );
     } catch {
       return unavailable(
         'EXPORT_PREPARATION_FAILED',
@@ -170,13 +174,18 @@ export const createCurrentExportAdapter = ({
       }
     }
     if (format !== 'wav') {
+      if (format === 'musicxml' && !prepared.musicXml)
+        return unavailable(
+          'SCORE_UNAVAILABLE',
+          'Current score is unavailable.',
+        );
       const result = await deliver({
         ...identity,
         type: 'export.writeFile',
         format,
         bytes:
-          format === 'abc'
-            ? new TextEncoder().encode(prepared.canonicalAbc)
+          format === 'musicxml'
+            ? new TextEncoder().encode(prepared.musicXml)
             : prepared.midiFileBytes,
       });
       return asWriteOutcome(result, format, prepared.currentRevision);

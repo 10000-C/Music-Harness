@@ -77,7 +77,7 @@ export interface ServiceSupervisor {
    */
   trackActiveProject(projectId: ProjectId | null): void;
   getActiveProjectId(): ProjectId | null;
-  prepareCurrentExport(): Promise<PreparedCurrentExport>;
+  prepareCurrentExport(includeScore?: boolean): Promise<PreparedCurrentExport>;
   readCurrentPlayback(): Promise<CorePlaybackResponse>;
   readPlaybackSnapshot(
     projectId: CorePlaybackSnapshotRequest['projectId'],
@@ -881,7 +881,7 @@ export const createServiceSupervisor = (
       });
     },
 
-    prepareCurrentExport() {
+    prepareCurrentExport(includeScore = false) {
       const process = processes.get('core');
       const projectId = trackedProjectId;
       if (states.core !== 'ready' || !process || projectId === null)
@@ -896,7 +896,11 @@ export const createServiceSupervisor = (
         }, 15_000);
         pendingExports.set(requestId, { projectId, resolve, reject, timeout });
         try {
-          process.send({ type: 'export.prepareCurrent', requestId });
+          process.send({
+            type: 'export.prepareCurrent',
+            requestId,
+            ...(includeScore ? { includeScore: true } : {}),
+          });
         } catch {
           cancel(timeout);
           pendingExports.delete(requestId);

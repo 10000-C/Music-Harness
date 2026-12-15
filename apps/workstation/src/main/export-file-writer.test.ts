@@ -42,24 +42,27 @@ describe('AtomicExportFileWriter', () => {
     await expect(readFile(path)).resolves.toEqual(Buffer.from([9, 8]));
   });
 
-  it('accepts .abc and rejects writing scores to audio or project source files', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'music-abc-'));
+  it('writes MusicXML and refuses ABC file paths and formats', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'music-xml-'));
     try {
       const writer = new AtomicExportFileWriter();
-      const path = join(root, '终曲.ABC');
-      const score = 'X:1\nT:终曲\nK:C\nC D E F |\n';
-      const request = command(path, 'abc', new TextEncoder().encode(score));
+      const path = join(root, '终曲.musicxml');
+      const score = '<score-partwise version="4.0"/>';
+      const request = command(
+        path,
+        'musicxml',
+        new TextEncoder().encode(score),
+      );
       expect(isExportFileWriteCommand(request)).toBe(true);
+      expect(isExportFileWriteCommand({ ...request, format: 'abc' })).toBe(
+        false,
+      );
       await writer.write(request);
       expect(await readFile(path, 'utf8')).toBe(score);
-      await expect(
-        writer.write(command(join(root, 'song.wav'), 'abc')),
-      ).rejects.toThrow('extension');
       const source = join(root, 'composition.abc');
-      await writeFile(join(root, 'project.json'), '{}');
       await writeFile(source, 'original');
-      await expect(writer.write(command(source, 'abc'))).rejects.toThrow(
-        'project score',
+      await expect(writer.write(command(source, 'musicxml'))).rejects.toThrow(
+        'extension',
       );
       expect(await readFile(source, 'utf8')).toBe('original');
     } finally {

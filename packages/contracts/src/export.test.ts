@@ -13,6 +13,20 @@ describe('export contracts', () => {
     expect(
       isExportCommand({
         type: 'export.prepareCurrent',
+        requestId: 's',
+        includeScore: true,
+      }),
+    ).toBe(true);
+    expect(
+      isExportCommand({
+        type: 'export.prepareCurrent',
+        requestId: 's',
+        includeScore: 'true',
+      }),
+    ).toBe(false);
+    expect(
+      isExportCommand({
+        type: 'export.prepareCurrent',
         requestId: 'request-1',
         candidateId: 'must-not-enter-export',
       }),

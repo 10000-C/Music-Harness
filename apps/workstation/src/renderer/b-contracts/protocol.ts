@@ -1,3 +1,7 @@
+import {
+  isDesktopExportFormat,
+  type DesktopExportFormat,
+} from '../../shared/export-bridge.js';
 import type {
   CandidateId,
   ProjectId,
@@ -31,7 +35,7 @@ export type PreviewSource =
   | Readonly<{ kind: 'current' }>
   | Readonly<{ kind: 'candidate'; candidateId: CandidateId }>;
 
-export type CurrentExportFormat = 'abc' | 'midi' | 'wav';
+export type CurrentExportFormat = DesktopExportFormat;
 
 export type RendererCommand =
   | Readonly<{
@@ -189,9 +193,7 @@ export const isRendererCommand = (value: unknown): value is RendererCommand => {
           'format',
           'suggestedName',
         ]) &&
-        (value.format === 'abc' ||
-          value.format === 'midi' ||
-          value.format === 'wav') &&
+        isDesktopExportFormat(value.format) &&
         isSuggestedFileName(value.suggestedName)
       );
     default:

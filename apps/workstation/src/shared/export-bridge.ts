@@ -7,7 +7,7 @@ import { isSoundConfig } from '@agent-music/contracts';
 import type { PreparedCurrentExport, ProjectId } from '@agent-music/contracts';
 
 const extensions = {
-  abc: ['.abc'],
+  musicxml: ['.musicxml'],
   midi: ['.mid', '.midi'],
   wav: ['.wav'],
 } as const;
@@ -73,7 +73,7 @@ export const isPreparedCurrentExport = (
   isRecord(value) &&
   isProjectId(value.projectId) &&
   isNonEmptyString(value.currentRevision) &&
-  isNonEmptyString(value.canonicalAbc) &&
+  (value.musicXml === undefined || isNonEmptyString(value.musicXml)) &&
   (value.soundConfig === undefined || isSoundConfig(value.soundConfig)) &&
   isByteArray(value.midiFileBytes) &&
   value.midiFileBytes.byteLength > 0;
