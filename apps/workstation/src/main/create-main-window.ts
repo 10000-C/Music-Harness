@@ -75,6 +75,13 @@ export const createMainWindow = (
   );
   const window = new BrowserWindow({
     show: false,
+    title: 'lie',
+    icon: join(
+      __dirname,
+      process.env.ELECTRON_RENDERER_URL
+        ? '../../src/renderer/public/lie.ico'
+        : '../renderer/lie.ico',
+    ),
     width: Number.isFinite(smokeWidth) ? smokeWidth : 1512,
     height: 982,
     minWidth: 1080,

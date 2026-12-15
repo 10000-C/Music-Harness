@@ -1,5 +1,6 @@
 {
   "name": "@agent-music/workstation",
+  "productName": "lie",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -55,7 +56,6 @@
   },
   "build": {
     "appId": "com.music-harness.app",
-    "productName": "Lie",
     "directories": {
       "output": "release"
     },
@@ -64,6 +64,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "src/renderer/public/lie.ico",
       "target": [
         "nsis",
         "portable"

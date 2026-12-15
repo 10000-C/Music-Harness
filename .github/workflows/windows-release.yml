@@ -66,8 +66,8 @@ jobs:
         working-directory: apps/workstation/release
         run: |
           mkdir assets
-          mv "Lie Setup $VERSION.exe" "assets/Lie.Setup.$VERSION.exe"
-          mv "Lie $VERSION.exe" "assets/Lie.$VERSION.exe"
+          mv "lie Setup $VERSION.exe" "assets/lie.Setup.$VERSION.exe"
+          mv "lie $VERSION.exe" "assets/lie.$VERSION.exe"
           cd assets
           sha256sum *.exe > SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -101,5 +101,5 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum --check SHA256SUMS.txt
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Lie v$VERSION" --generate-notes \
-            "Lie.Setup.$VERSION.exe" "Lie.$VERSION.exe" SHA256SUMS.txt
+            --target "$GITHUB_SHA" --title "lie v$VERSION" --generate-notes \
+            "lie.Setup.$VERSION.exe" "lie.$VERSION.exe" SHA256SUMS.txt
