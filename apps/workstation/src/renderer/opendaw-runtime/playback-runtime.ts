@@ -181,50 +181,70 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
   #commandTail: Promise<void> = Promise.resolve();
   #disposing = false;
   #disposePromise: Promise<void> | null = null;
-  #positionUnsubscribe: Unsubscribe;
+  #positionUnsubscribe: Unsubscribe | null = null;
   #suppressPosition = false;
 
   constructor(engine: PlaybackRuntimeEnginePort<Snapshot>) {
     this.#engine = engine;
-    this.#positionUnsubscribe = engine.observePosition((tick) => {
-      if (
-        this.#disposing ||
-        this.#suppressPosition ||
-        this.#activeEntry === null ||
-        !isTick(tick)
-      ) {
-        return;
-      }
+  }
 
-      const positionTick = clampTick(tick, this.#activeEntry.totalTicks);
-      if (this.#state.transport === 'stopped') return;
-      if (
-        positionTick === this.#activeEntry.totalTicks &&
-        this.#state.loopRange === null &&
-        this.#state.transport === 'playing'
-      ) {
-        this.#publish({
-          ...this.#state,
-          transport: 'stopped',
-          positionTick,
-        });
-        void this.#enqueue(async () => {
-          try {
-            await this.#engine.pause();
-            return APPLIED;
-          } catch {
-            return this.#recordFailure(
-              'engine-command-failed',
-              'The playback engine could not pause at the end of Current.',
-            );
-          }
-        });
-        return;
+  #onPositionTick = (tick: Tick): void => {
+    if (
+      this.#disposing ||
+      this.#suppressPosition ||
+      this.#activeEntry === null ||
+      !isTick(tick)
+    ) {
+      return;
+    }
+
+    const positionTick = clampTick(tick, this.#activeEntry.totalTicks);
+    if (this.#state.transport === 'stopped') return;
+    if (
+      positionTick === this.#activeEntry.totalTicks &&
+      this.#state.loopRange === null &&
+      this.#state.transport === 'playing'
+    ) {
+      this.#publish({
+        ...this.#state,
+        transport: 'stopped',
+        positionTick,
+      });
+      void this.#enqueue(async () => {
+        try {
+          await this.#engine.pause();
+          return APPLIED;
+        } catch {
+          return this.#recordFailure(
+            'engine-command-failed',
+            'The playback engine could not pause at the end of Current.',
+          );
+        }
+      });
+      return;
+    }
+    if (positionTick !== this.#state.positionTick) {
+      this.#publish({ ...this.#state, positionTick });
+    }
+  };
+
+  #detachPositionObserver(): void {
+    const unsubscribe = this.#positionUnsubscribe;
+    if (unsubscribe === null) return;
+    this.#positionUnsubscribe = null;
+    unsubscribe();
+  }
+
+  #syncPositionObserver(): void {
+    if (!this.#disposing && this.#state.transport === 'playing') {
+      if (this.#positionUnsubscribe === null) {
+        this.#positionUnsubscribe = this.#engine.observePosition(
+          this.#onPositionTick,
+        );
       }
-      if (positionTick !== this.#state.positionTick) {
-        this.#publish({ ...this.#state, positionTick });
-      }
-    });
+      return;
+    }
+    this.#detachPositionObserver();
   }
 
   syncSource(
@@ -333,6 +353,7 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
     if (this.#disposePromise !== null) return this.#disposePromise;
 
     this.#disposing = true;
+    this.#detachPositionObserver();
     for (const slot of Object.values(this.#slots)) {
       slot.generation += 1;
       slot.pending?.controller.abort();
@@ -346,9 +367,8 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
     ])
       .then(async () => {
         try {
-          this.#positionUnsubscribe();
+          this.#detachPositionObserver();
         } finally {
-          this.#positionUnsubscribe = () => undefined;
           await this.#engine.dispose();
         }
       })
@@ -697,6 +717,7 @@ class PlaybackRuntimeCoordinator<Snapshot> implements PlaybackRuntime {
 
   #publish(state: PlaybackRuntimeState): void {
     this.#state = state;
+    this.#syncPositionObserver();
     for (const subscription of [...this.#listeners]) {
       if (!this.#listeners.has(subscription)) continue;
       try {
