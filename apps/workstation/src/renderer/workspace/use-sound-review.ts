@@ -24,6 +24,10 @@ import {
   type TrackSoundPatch,
 } from '@agent-music/contracts';
 import type {
+  PlaybackSnapshotSource,
+} from '../../shared/playback-bridge.js';
+import type { PlaybackSnapshotResult } from '../../shared/shell-contracts.js';
+import type {
   LiveCandidateAdapter,
   LiveCandidateState,
 } from '../core-client/live-candidate-adapter.js';
@@ -31,6 +35,11 @@ import type {
   RuntimeSource,
   SourceAwarePlaybackAdapter,
 } from '../opendaw-runtime/index.js';
+
+export type ReadSoundPlaybackSnapshot = (
+  projectId: ProjectId,
+  source: PlaybackSnapshotSource,
+) => Promise<PlaybackSnapshotResult>;
 
 interface SoundRevision {
   readonly projectId: ProjectId;
@@ -42,13 +51,19 @@ function useRevision(
   projectId: ProjectId | undefined,
   revision: string | undefined,
   candidateId: CandidateId | null,
+  readSnapshot?: ReadSoundPlaybackSnapshot,
 ) {
   const [loaded, setLoaded] = useState<SoundRevision>();
   const [error, setError] = useState('');
   useEffect(() => {
-    const bridge = window.agentMusic;
+    const reader =
+      readSnapshot ??
+      (window.agentMusic
+        ? (id: ProjectId, source: PlaybackSnapshotSource) =>
+            window.agentMusic!.readPlaybackSnapshot(id, source)
+        : undefined);
     setError('');
-    if (!bridge || !projectId || !revision) {
+    if (!reader || !projectId || !revision) {
       setLoaded(undefined);
       return;
     }
@@ -57,8 +72,7 @@ function useRevision(
       candidateId === null
         ? { kind: 'current', revision }
         : { kind: 'candidate', candidateId, revision };
-    void bridge
-      .readPlaybackSnapshot(projectId, source)
+    void reader(projectId, source)
       .then((reply) => {
         if (!live) return;
         if (!reply.ok) {
@@ -78,7 +92,7 @@ function useRevision(
     return () => {
       live = false;
     };
-  }, [projectId, revision, candidateId]);
+  }, [projectId, revision, candidateId, readSnapshot]);
   const match =
     loaded &&
     loaded.projectId === projectId &&
@@ -176,6 +190,7 @@ export function useSoundReview({
   playback,
   busy,
   trackId,
+  readSnapshot,
 }: {
   projectId: ProjectId | undefined;
   currentRevision: string | undefined;
@@ -185,13 +200,15 @@ export function useSoundReview({
   playback: RefObject<SourceAwarePlaybackAdapter | null>;
   busy: boolean;
   trackId: TrackId;
+  readSnapshot?: ReadSoundPlaybackSnapshot | undefined;
 }) {
   const ref = candidate?.candidatePlaybackSnapshot;
-  const current = useRevision(projectId, currentRevision, null);
+  const current = useRevision(projectId, currentRevision, null, readSnapshot);
   const staged = useRevision(
     projectId,
     ref?.revision,
     ref?.candidateId ?? null,
+    readSnapshot,
   );
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState('');

@@ -35,6 +35,7 @@ import {
 } from './core-client/live-generation-plan-adapter.js';
 import {
   createLiveAgentAdapter,
+  createPlaybackSnapshotCache,
   type LiveAgentAdapter,
   type LiveAgentState,
 } from './core-client/index.js';
@@ -923,6 +924,24 @@ const LiveProjectWorkspace = () => {
   };
   const [serviceSnapshot, setServiceSnapshot] =
     useState<ServiceFleetSnapshot | null>(null);
+  const playbackSnapshotCache = useRef(createPlaybackSnapshotCache());
+  const readCachedPlaybackSnapshot = useCallback(
+    (
+      projectId: ProjectId,
+      source: RuntimeSource,
+    ) => {
+      const bridge = window.agentMusic;
+      if (bridge === undefined) {
+        return Promise.resolve({
+          ok: false as const,
+          code: 'BRIDGE_UNAVAILABLE',
+          userMessage: 'The secure desktop bridge is unavailable.',
+        });
+      }
+      return playbackSnapshotCache.current.read(bridge, projectId, source);
+    },
+    [],
+  );
 
   useEffect(() => {
     const bridge = window.agentMusic;
@@ -972,16 +991,30 @@ const LiveProjectWorkspace = () => {
 
   useEffect(() => {
     let active = true;
+    let frameId: number | null = null;
+    let statusTimer: number | null = null;
     const bridge = window.agentMusic;
     if (bridge) {
       void bridge
         .readSettings()
-        .then(async (settings) => {
+        .then((settings) => {
           if (!active) return;
           setAgentSettings(settings);
           if (settings?.provider === 'codex') {
-            const result = await bridge.codexAccount('status');
-            setAccount((previous) => previous ?? result);
+            // Yield the initial paint before probing the external Codex CLI status.
+            const runProbe = () => {
+              if (!active) return;
+              void bridge
+                .codexAccount('status')
+                .then((result) => {
+                  if (active) setAccount((previous) => previous ?? result);
+                })
+                .catch(() => undefined);
+            };
+            frameId = window.requestAnimationFrame(() => {
+              frameId = null;
+              statusTimer = window.setTimeout(runProbe, 80);
+            });
           }
         })
         .catch(() => {
@@ -991,9 +1024,15 @@ const LiveProjectWorkspace = () => {
     mounted.current = true;
     return () => {
       active = false;
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      if (statusTimer !== null) window.clearTimeout(statusTimer);
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    playbackSnapshotCache.current.clear();
+  }, [project?.projectId, project?.state]);
 
   useEffect(() => {
     if (project?.state !== 'ready') {
@@ -1010,7 +1049,10 @@ const LiveProjectWorkspace = () => {
     }
     const adapter = createSourceAwarePlaybackAdapter({
       projectId: project.projectId,
-      bridge,
+      bridge: {
+        readPlaybackSnapshot: (id, source) =>
+          playbackSnapshotCache.current.read(bridge, id, source),
+      },
       createRuntime: createSpessaSynthPlaybackRuntime,
     });
     playbackAdapter.current = adapter;
@@ -1039,8 +1081,8 @@ const LiveProjectWorkspace = () => {
       return;
     }
     let active = true;
-    void bridge
-      .readPlaybackSnapshot(project.projectId, source)
+    void playbackSnapshotCache.current
+      .read(bridge, project.projectId, source)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
@@ -1184,6 +1226,7 @@ const LiveProjectWorkspace = () => {
     playback: playbackAdapter,
     busy: busy || !!agentState?.isExecuting,
     trackId: focusedTrackId,
+    readSnapshot: readCachedPlaybackSnapshot,
   });
   const { confirmLeave } = review;
 
