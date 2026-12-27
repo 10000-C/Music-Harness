@@ -11,6 +11,11 @@ export {
   type FakeCandidateBridge,
 } from './fake-candidate-bridge.js';
 export {
+  createPlaybackSnapshotCache,
+  type PlaybackSnapshotCache,
+  type PlaybackSnapshotReaderBridge,
+} from './playback-snapshot-cache.js';
+export {
   createLiveAgentAdapter,
   type LiveAgentAdapter,
   type LiveAgentState,

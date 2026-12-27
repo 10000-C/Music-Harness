@@ -56,12 +56,31 @@
   },
   "build": {
     "appId": "com.music-harness.app",
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
+    ],
     "directories": {
       "output": "release"
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "!out/visual-audit/**/*",
+      "package.json",
+      "!node_modules/@phosphor-icons/**/*",
+      "!node_modules/verovio/**/*",
+      "!node_modules/react/**/*",
+      "!node_modules/react-dom/**/*",
+      "!node_modules/abcjs/**/*",
+      "!node_modules/@modelcontextprotocol/**/*",
+      "!node_modules/@fontsource/**/*",
+      "!node_modules/zod/**/*",
+      "!node_modules/spessasynth_core/**/*",
+      "!node_modules/spessasynth_lib/**/*",
+      "!node_modules/freeverb/**/*",
+      "!node_modules/@breezystack/**/*",
+      "!node_modules/midi-file/**/*",
+      "!node_modules/@agent-music/contracts/**/*"
     ],
     "win": {
       "icon": "src/renderer/public/lie.ico",

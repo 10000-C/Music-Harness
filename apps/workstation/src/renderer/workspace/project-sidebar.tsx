@@ -4,7 +4,7 @@ import { DownloadSimpleIcon } from '@phosphor-icons/react/DownloadSimple';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/SlidersHorizontal';
 import logoImg from '../logo.png';
 import { VinylRecordIcon } from '@phosphor-icons/react/VinylRecord';
-import projectCover from '../assets/midnight-sketch.png';
+import projectCover from '../assets/project-cover.svg';
 import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
 
 export type WorkspaceView = 'studio' | 'export' | 'recovery' | 'settings';
